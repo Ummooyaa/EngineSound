@@ -8,8 +8,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    MARKETING_VERSION: "1.2.1"
-    CURRENT_PROJECT_VERSION: "4"
+    MARKETING_VERSION: "1.4"
+    CURRENT_PROJECT_VERSION: "6"
 
 targets:
   EngineSound:
@@ -30,6 +30,7 @@ targets:
           - UIInterfaceOrientationPortrait
         UIRequiresFullScreen: true
         NSLocationWhenInUseUsageDescription: 声浪模拟需要读取 GPS 车速，根据速度实时模拟跑车引擎声浪。定位只在本机使用，不上传。
+        NSMotionUsageDescription: 声浪模拟需要读取加速度计、陀螺仪和气压计，识别起步、压弯倾斜和坡度，让声浪更跟脚。数据只在本机使用，不上传。
         NSLocationAlwaysAndWhenInUseUsageDescription: 声浪模拟需要后台读取 GPS 车速，锁屏或切到后台时声浪也能跟随车速变化。定位只在本机使用，不上传。
         UIBackgroundModes:
           - audio

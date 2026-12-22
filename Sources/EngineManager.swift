@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import CoreLocation
 import CoreMotion
+import CoreHaptics
 import Combine
 
 enum DriveMode: String, CaseIterable, Identifiable {
@@ -116,15 +117,39 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var gear: Int = 1
     @Published var throttle: Double = 0
     @Published var manualThrottle: Double = 0
+    @Published var isHoldingThrottle = false   // 长按油门按钮中
+    @Published var overspeedEnabled = false    // 自定义超速提醒，默认关
+    @Published var overspeedLimitKmh: Double = 40
+    @Published var isOverspeed = false
     @Published var volume: Double = 0.7
     @Published var locationStatusText = "未开启定位"
     @Published var gpsAccuracy: Double = -1
+    // 1.4 硬件配合
+    @Published var leanDegrees: Double = 0        // 压弯倾斜角，正=右倾
+    @Published var leanText = "直立"
+    @Published var relativeAltitudeM: Double = 0  // 相对海拔变化（气压计）
+    @Published var gradePercent: Double = 0       // 坡度 %，正=上坡
+    @Published var pressureKPa: Double = 0
+    @Published var headingDegrees: Double = -1    // 指南针航向 0=北
+    @Published var headingText = "—"
+    @Published var hapticsEnabled = true          // 震动马达模拟引擎震动
+    @Published var torchReverseEnabled = false    // 闪光灯倒车闪烁（可选，默认关）
+    @Published var hardwareStatusText = "点火后开始识别硬件"
 
     /// 电瓶车最高约 50 码，时速映射按 0~50 拉满
     private let fullSpeedKmh = 50.0
 
     private let locationManager = CLLocationManager()
     private let motionManager = CMMotionManager()
+    private let altimeter = CMAltimeter()
+    private var lastAltitudeM: Double = 0
+    private var lastAltitudeTime = Date()
+    private var smoothedClimbRate: Double = 0     // m/s
+    private var smoothedLean: Double = 0
+    private var hapticEngine: CHHapticEngine?
+    private var hapticPlayer: CHHapticAdvancedPatternPlayer?
+    private var hapticTickCount = 0
+    private var torchOn = false
     private var gpsSpeedKmh: Double = 0
     private var fusedSpeedKmh: Double = 0
     private var forwardAxisX: Double = 0        // 车头方向在手机坐标系（默认手机顶部朝前 = -Y）
@@ -141,6 +166,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var startTime: Date?
     private var stopDecay = false
     private var manualGearHold: Double = 0
+    private var throttleHoldDecay = false      // 松开长按后油门回落中
     private var lastThrottle: Double = 0
 
     // 渲染线程参数
@@ -152,6 +178,9 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var renderSpeedKmh: Double = 0
     private var renderVehicle: VehicleType = .v8
     private var renderReverse = false
+    private var renderOverspeed = false
+    private var renderLean: Double = 0            // -1~1，压弯方向与幅度
+    private var renderGrade: Double = 0           // -1~1，上坡负荷
 
     private let audioEngine = AVAudioEngine()
     private var sourceNode: AVAudioSourceNode?
@@ -160,6 +189,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var noiseState: Double = 0
     private var cracklePhase: Double = 0
     private var beepTime: Double = 0
+    private var overspeedBeepTime: Double = 0
     private var trackPhase: Double = 0
 
     override init() {
@@ -168,6 +198,13 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         locationManager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
         locationManager.distanceFilter = 1
         locationManager.activityType = .automotiveNavigation
+        overspeedEnabled = UserDefaults.standard.bool(forKey: "overspeedEnabled")
+        if UserDefaults.standard.object(forKey: "hapticsEnabled") != nil {
+            hapticsEnabled = UserDefaults.standard.bool(forKey: "hapticsEnabled")
+        }
+        torchReverseEnabled = UserDefaults.standard.bool(forKey: "torchReverseEnabled")
+        let savedLimit = UserDefaults.standard.double(forKey: "overspeedLimitKmh")
+        if savedLimit >= 10 { overspeedLimitKmh = savedLimit }
         setupAudio()
     }
 
@@ -185,11 +222,16 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         startTimer()
         if mode == .gps { startLocation() }
         startMotion()
+        startAltimeter()
+        startHeading()
+        startHaptics()
     }
 
     func stopEngine() {
         isStarting = false
         stopDecay = true
+        isOverspeed = false
+        setThrottleHold(false)
     }
 
     func setMode(_ newMode: DriveMode) {
@@ -225,7 +267,152 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         if !on { autoReverseDetected = false }
     }
 
-    // MARK: - 加速度计（CoreMotion）
+    /// 长按油门：按住油门往上爬，松开自动回落到怠速。
+    func setThrottleHold(_ holding: Bool) {
+        isHoldingThrottle = holding
+        throttleHoldDecay = !holding && manualThrottle > 0
+    }
+
+    func setOverspeedEnabled(_ on: Bool) {
+        overspeedEnabled = on
+        UserDefaults.standard.set(on, forKey: "overspeedEnabled")
+        if !on { isOverspeed = false }
+    }
+
+    func setOverspeedLimit(_ kmh: Double) {
+        overspeedLimitKmh = kmh
+        UserDefaults.standard.set(kmh, forKey: "overspeedLimitKmh")
+    }
+
+    func setHapticsEnabled(_ on: Bool) {
+        hapticsEnabled = on
+        UserDefaults.standard.set(on, forKey: "hapticsEnabled")
+        if on && (isRunning || isStarting) { startHaptics() } else if !on { stopHaptics() }
+    }
+
+    func setTorchReverseEnabled(_ on: Bool) {
+        torchReverseEnabled = on
+        UserDefaults.standard.set(on, forKey: "torchReverseEnabled")
+        if !on { setTorch(false) }
+    }
+
+    // MARK: - 硬件：气压计 / 指南针 / 震动 / 闪光灯
+    private func startAltimeter() {
+        guard CMAltimeter.isRelativeAltitudeAvailable() else {
+            hardwareStatusText = "本机无气压计"
+            return
+        }
+        lastAltitudeTime = Date()
+        altimeter.startRelativeAltitudeUpdates(to: .main) { [weak self] data, _ in
+            guard let self, let data else { return }
+            let alt = data.relativeAltitude.doubleValue
+            let now = Date()
+            let dt = max(0.2, now.timeIntervalSince(self.lastAltitudeTime))
+            let climb = (alt - self.lastAltitudeM) / dt
+            self.smoothedClimbRate = self.smoothedClimbRate * 0.8 + climb * 0.2
+            self.lastAltitudeM = alt
+            self.lastAltitudeTime = now
+            self.relativeAltitudeM = alt
+            self.pressureKPa = data.pressure.doubleValue
+            // 坡度 = 爬升率 / 车速；低速时气压噪声大，坡度归零防乱跳
+            let speedMs = self.speedKmh / 3.6
+            if speedMs > 2 {
+                let grade = self.smoothedClimbRate / speedMs * 100
+                self.gradePercent += (min(30, max(-30, grade)) - self.gradePercent) * 0.3
+            } else {
+                self.gradePercent *= 0.9
+            }
+        }
+    }
+
+    private func startHeading() {
+        guard CLLocationManager.headingAvailable() else { return }
+        locationManager.headingFilter = 2
+        locationManager.startUpdatingHeading()
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
+        let deg = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
+        guard deg >= 0 else { return }
+        headingDegrees = deg
+        let names = ["北", "东北", "东", "东南", "南", "西南", "西", "西北"]
+        headingText = names[Int((deg + 22.5) / 45) % 8]
+    }
+
+    /// 震动马达模拟引擎震动：转速越高震越强、越尖锐。
+    private func startHaptics() {
+        guard hapticsEnabled, CHHapticEngine.capabilitiesForHardware().supportsHaptics else { return }
+        do {
+            if hapticEngine == nil {
+                let eng = try CHHapticEngine()
+                eng.isAutoShutdownEnabled = true
+                eng.stoppedHandler = { [weak self] _ in self?.hapticPlayer = nil }
+                eng.resetHandler = { [weak self] in
+                    guard let self else { return }
+                    self.hapticPlayer = nil
+                    if self.isRunning || self.isStarting { self.startHaptics() }
+                }
+                hapticEngine = eng
+            }
+            try hapticEngine?.start()
+            if hapticPlayer == nil {
+                let event = CHHapticEvent(eventType: .hapticContinuous,
+                                          parameters: [CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.2),
+                                                       CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.3)],
+                                          relativeTime: 0, duration: 3600)
+                let pattern = try CHHapticPattern(events: [event], parameters: [])
+                hapticPlayer = try hapticEngine?.makeAdvancedPlayer(with: pattern)
+                try hapticPlayer?.start(atTime: CHHapticTimeImmediate)
+            }
+        } catch {
+            hardwareStatusText = "震动马达不可用"
+        }
+    }
+
+    private func stopHaptics() {
+        try? hapticPlayer?.stop(atTime: CHHapticTimeImmediate)
+        hapticPlayer = nil
+        hapticEngine?.stop()
+    }
+
+    private func updateHaptics() {
+        guard hapticsEnabled, let player = hapticPlayer else { return }
+        hapticTickCount += 1
+        guard hapticTickCount % 5 == 0 else { return }   // 4Hz 更新够了，省电
+        let ratio = min(1, max(0, rpm / max(1, vehicle.redlineRPM)))
+        let intensity = Float(isRunning ? 0.12 + 0.88 * pow(ratio, 1.4) : 0)
+        let sharpness = Float(0.25 + 0.6 * ratio)
+        try? player.sendParameters([
+            CHHapticDynamicParameter(parameterID: .hapticIntensityControl, value: intensity, relativeTime: 0),
+            CHHapticDynamicParameter(parameterID: .hapticSharpnessControl, value: sharpness, relativeTime: 0)
+        ], atTime: CHHapticTimeImmediate)
+    }
+
+    /// 闪光灯倒车闪烁：与哔哔同步（0.6s 周期亮 0.18s），可选默认关。
+    private func updateTorch() {
+        let shouldBlink = torchReverseEnabled && effectiveReverse && isRunning
+        if shouldBlink {
+            let cycle = Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 0.6)
+            setTorch(cycle < 0.18)
+        } else if torchOn {
+            setTorch(false)
+        }
+    }
+
+    private func setTorch(_ on: Bool) {
+        guard torchOn != on,
+              let device = AVCaptureDevice.default(for: .video), device.hasTorch else { return }
+        do {
+            try device.lockForConfiguration()
+            device.torchMode = on ? .on : .off
+            device.unlockForConfiguration()
+            torchOn = on
+        } catch {
+            hardwareStatusText = "闪光灯不可用"
+        }
+    }
+
+    // MARK: - 加速度计 + 陀螺仪（CoreMotion）
     private func startMotion() {
         guard motionManager.isDeviceMotionAvailable else {
             motionStateText = "本机无加速度计"
@@ -242,6 +429,16 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             let longG = ax * self.forwardAxisX + ay * self.forwardAxisY
             self.smoothedLongAccelG = self.smoothedLongAccelG * 0.75 + longG * 0.25
             self.longitudinalAccelG = self.smoothedLongAccelG
+            // 陀螺仪/姿态：重力向量算压弯倾斜角（手机竖装支架，顶部朝上）
+            // 直立时重力 (0,-1)；右倾时 gx 变负，故取负号使正=右倾
+            let g = data.gravity
+            let lean = -atan2(g.x, -g.y) * 180 / .pi
+            // 结合绕车头轴角速度，压弯动作更跟手
+            let leanRate = data.rotationRate.z * 180 / .pi
+            self.smoothedLean = self.smoothedLean * 0.8 + (lean + leanRate * 0.04) * 0.2
+            self.leanDegrees = self.smoothedLean
+            let a = abs(self.smoothedLean)
+            self.leanText = a < 5 ? "直立" : (self.smoothedLean > 0 ? "右倾压弯" : "左倾压弯")
         }
     }
 
@@ -380,11 +577,16 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             throttle = 0
             if rpm <= 0 {
                 stopDecay = false
+                isOverspeed = false
                 isRunning = false
                 stopAudio()
+                stopHaptics()
+                setTorch(false)
                 timer?.invalidate()
                 locationManager.stopUpdatingLocation()
+                locationManager.stopUpdatingHeading()
                 motionManager.stopDeviceMotionUpdates()
+                altimeter.stopRelativeAltitudeUpdates()
                 autoReverseDetected = false
                 motionStateText = "静止"
             }
@@ -402,6 +604,11 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             if rpm > cap { rpm += (cap - rpm) * 0.4 }
         }
 
+        // 自定义超速提醒：超设定码数哔声 + 界面红闪（手动模式虚拟车速同样触发，方便在家演示）
+        isOverspeed = overspeedEnabled && speedKmh > overspeedLimitKmh && !effectiveReverse
+
+        updateHaptics()
+        updateTorch()
         // 涡轮泄压：油门快速松开时触发
         if vehicle == .turbo4 && lastThrottle - throttle > 0.25 {
             renderCrackle = 1
@@ -419,7 +626,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         let fusedAccel = speed > 3 ? max(smoothedAccel, motionAccel) : motionAccel
 
         // 油门感：加速猛更炸 + 速度本身的负荷
-        let targetThrottle: Double
+        var targetThrottle: Double
         if speed < 1 {
             targetThrottle = 0
         } else if fusedAccel > 0.5 {
@@ -430,6 +637,9 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         } else {
             targetThrottle = 0.25 + ratio * 0.45
         }
+        // 气压计坡度负荷：上坡更吃力油门更深，下坡收油
+        if gradePercent > 2 { targetThrottle = min(1, targetThrottle + gradePercent / 60) }
+        else if gradePercent < -3 { targetThrottle = max(0.05, targetThrottle + gradePercent / 80) }
         throttle += (targetThrottle - throttle) * 0.25
         if renderCrackle > 0 { renderCrackle = max(0, renderCrackle - 0.04) }
 
@@ -453,6 +663,12 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     }
 
     private func updateFromManual() {
+        if isHoldingThrottle {
+            manualThrottle = min(1, manualThrottle + 0.05 * 1.1)   // 按住约 0.9 秒轰到地板油
+        } else if throttleHoldDecay {
+            manualThrottle = max(0, manualThrottle - 0.05 * 1.6)   // 松开快速回落
+            if manualThrottle <= 0 { throttleHoldDecay = false }
+        }
         throttle += (manualThrottle - throttle) * 0.3
         let idle = vehicle.idleRPM
         let redline = vehicle.redlineRPM
@@ -491,6 +707,9 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         renderSpeedKmh = speedKmh
         renderVehicle = vehicle
         renderReverse = effectiveReverse && isRunning
+        renderOverspeed = isOverspeed && isRunning
+        renderLean = min(1, max(-1, leanDegrees / 40))   // 40 度压满
+        renderGrade = min(1, max(-1, gradePercent / 12))
     }
 
     // MARK: - 音频合成
@@ -508,8 +727,11 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             let speed = self.renderSpeedKmh
             let veh = self.renderVehicle
             let reverse = self.renderReverse
+            let overspeed = self.renderOverspeed
+            let lean = self.renderLean
+            let gradeLoad = self.renderGrade
 
-            guard self.renderRunning && (rpmNow > 30 || reverse) else {
+            guard self.renderRunning && (rpmNow > 30 || reverse || overspeed) else {
                 for buffer in abl {
                     if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) }
                 }
@@ -517,7 +739,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             }
 
             // 谐波表按车型
-            let sharpness = min(1, max(0, (rpmNow - veh.idleRPM) / max(1, veh.redlineRPM - veh.idleRPM)))
+            // 压弯时声浪更亮更炸，上坡负荷更沉
+            let sharpness = min(1, max(0, (rpmNow - veh.idleRPM) / max(1, veh.redlineRPM - veh.idleRPM) + abs(lean) * 0.25))
             let harmonics: [(Double, Double)]
             let noiseAmount: Double
             switch veh {
@@ -561,7 +784,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             }
 
             let loadGain = 0.35 + 0.65 * thr
-            var amp = 0.5 * vol * loadGain
+            var amp = 0.5 * vol * loadGain * (1 + 0.3 * abs(lean) + 0.2 * max(0, gradeLoad))
 
             // 电车 AVAS：低速明显，20~30km/h 淡出，高速消失；静止不响
             var evFreq = 0.0
@@ -654,13 +877,26 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                         sample += sin(2 * .pi * 1000 * self.beepTime) * 0.30 * vol * env
                     }
                 }
+                if overspeed {
+                    // 超速哔声：1560Hz 双哔（响-停-响-长停），比倒车哔更高更急，独立音量
+                    self.overspeedBeepTime += 1 / sampleRate
+                    let cycle = self.overspeedBeepTime.truncatingRemainder(dividingBy: 0.55)
+                    let on = cycle < 0.12 || (cycle >= 0.2 && cycle < 0.32)
+                    if on {
+                        let segStart = cycle < 0.12 ? 0.0 : 0.2
+                        let env = min(1, min(cycle - segStart, segStart + 0.12 - cycle) / 0.012)
+                        sample += sin(2 * .pi * 1560 * self.overspeedBeepTime) * 0.28 * vol * env
+                    }
+                }
                 self.phase += 2 * .pi * baseFreq / sampleRate
                 if self.phase > 2 * .pi * 1000 { self.phase.formTruncatingRemainder(dividingBy: 2 * .pi) }
 
-                for buffer in abl {
+                // 压弯声像偏移：往哪边倾，声音往哪边偏
+                for (idx, buffer) in abl.enumerated() {
                     if let data = buffer.mData {
                         let ptr = data.assumingMemoryBound(to: Float.self)
-                        ptr[frame] = Float(sample)
+                        let pan = idx == 0 ? 1 - 0.3 * lean : 1 + 0.3 * lean
+                        ptr[frame] = Float(sample * pan)
                     }
                 }
             }

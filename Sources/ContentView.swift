@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @StateObject private var engine = EngineManager()
+    @State private var overspeedFlash = false
 
     var body: some View {
         ScrollView {
@@ -12,6 +13,8 @@ struct ContentView: View {
                 startButton
                 modeCard
                 reverseCard
+                hardwareCard
+                overspeedCard
                 if engine.mode == .manual { manualCard }
                 volumeCard
                 tipsCard
@@ -38,9 +41,14 @@ struct ContentView: View {
             VStack(spacing: 0) {
                 Text("\(Int(engine.speedKmh.rounded()))")
                     .font(.system(size: 76, weight: .heavy, design: .rounded).monospacedDigit())
+                    .foregroundStyle(engine.isOverspeed ? .red : .primary)
                     .contentTransition(.numericText())
                     .animation(.spring(response: 0.4, dampingFraction: 0.85), value: Int(engine.speedKmh.rounded()))
                 Text("km/h · 码").font(.subheadline.bold()).foregroundStyle(.secondary)
+                if engine.isOverspeed {
+                    Label("超速！超过 \(Int(engine.overspeedLimitKmh)) 码", systemImage: "exclamationmark.triangle.fill")
+                        .font(.headline.bold()).foregroundStyle(.red)
+                }
             }
             HStack(spacing: 24) {
                 statView(title: "挡位", value: engine.effectiveReverse && engine.isRunning ? "R" : (engine.shiftEffectEnabled && engine.isRunning ? "\(engine.gear)" : "—"), unit: engine.effectiveReverse ? "倒车" : (engine.shiftEffectEnabled ? "挡" : "无换挡"))
@@ -55,6 +63,23 @@ struct ContentView: View {
         }
         .padding()
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .overlay {
+            if engine.isOverspeed {
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(Color.red, lineWidth: 4)
+                    .opacity(overspeedFlash ? 1 : 0.15)
+            }
+        }
+        .onChange(of: engine.isOverspeed) { _, over in
+            if over {
+                overspeedFlash = false
+                withAnimation(.easeInOut(duration: 0.35).repeatForever(autoreverses: true)) {
+                    overspeedFlash = true
+                }
+            } else {
+                withAnimation(.default) { overspeedFlash = false }
+            }
+        }
     }
 
     private func statView(title: String, value: String, unit: String) -> some View {
@@ -156,6 +181,99 @@ struct ContentView: View {
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
     }
 
+    private var hardwareCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("硬件配合").font(.headline)
+            // 压弯倾斜指示条：中间直立，往哪边倾滑块往哪边跑
+            VStack(spacing: 4) {
+                HStack {
+                    Text("左倾").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(engine.leanText) \(Int(abs(engine.leanDegrees).rounded()))°")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(abs(engine.leanDegrees) > 15 ? .orange : .primary)
+                    Spacer()
+                    Text("右倾").font(.caption).foregroundStyle(.secondary)
+                }
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.gray.opacity(0.2)).frame(height: 10)
+                        Capsule().fill(Color.orange).frame(width: 22, height: 22)
+                            .offset(x: (geo.size.width - 22) * CGFloat(min(1, max(0, (engine.leanDegrees + 45) / 90))))
+                    }
+                }
+                .frame(height: 22)
+                .animation(.spring(response: 0.3, dampingFraction: 0.8), value: engine.leanDegrees)
+            }
+            HStack(spacing: 12) {
+                hardwareStat(icon: "mountain.2.fill", title: "坡度",
+                             value: String(format: "%+.1f%%", engine.gradePercent),
+                             sub: engine.gradePercent > 2 ? "上坡吃力" : (engine.gradePercent < -3 ? "下坡收油" : "平路"))
+                hardwareStat(icon: "gauge.with.dots.needle.50percent", title: "海拔变化",
+                             value: String(format: "%+.1fm", engine.relativeAltitudeM),
+                             sub: engine.pressureKPa > 0 ? String(format: "%.1f kPa", engine.pressureKPa) : "气压计待命")
+                hardwareStat(icon: "safari.fill", title: "方向",
+                             value: engine.headingText,
+                             sub: engine.headingDegrees >= 0 ? "\(Int(engine.headingDegrees.rounded()))°" : "指南针待命")
+            }
+            Toggle("震动马达模拟引擎震动（转速越高震越强）", isOn: Binding(
+                get: { engine.hapticsEnabled },
+                set: { engine.setHapticsEnabled($0) }
+            ))
+            .font(.subheadline)
+            Toggle("闪光灯倒车闪烁（可选，默认关）", isOn: Binding(
+                get: { engine.torchReverseEnabled },
+                set: { engine.setTorchReverseEnabled($0) }
+            ))
+            .font(.subheadline)
+            if engine.hardwareStatusText.contains("不可用") || engine.hardwareStatusText.contains("无气压计") {
+                Text(engine.hardwareStatusText).font(.footnote).foregroundStyle(.orange)
+            }
+            Text("陀螺仪测压弯倾斜：倾得越狠声浪越炸、声像往倾斜方向偏。气压计测海拔算坡度：上坡油门自动加深。指南针显示朝向。点火后开始识别，手机竖装支架最准。")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        .padding()
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func hardwareStat(icon: String, title: String, value: String, sub: String) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: icon).font(.title3).foregroundStyle(.orange)
+            Text(value).font(.headline.monospacedDigit())
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(sub).font(.caption2).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+        .background(Color.gray.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var overspeedCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("超速提醒").font(.headline)
+            Toggle("开启超速提醒（默认关）", isOn: Binding(
+                get: { engine.overspeedEnabled },
+                set: { engine.setOverspeedEnabled($0) }
+            ))
+            .font(.subheadline)
+            HStack {
+                Text("超过").font(.subheadline)
+                Slider(value: Binding(
+                    get: { engine.overspeedLimitKmh },
+                    set: { engine.setOverspeedLimit($0) }
+                ), in: 10...60, step: 1)
+                Text("\(Int(engine.overspeedLimitKmh)) 码").font(.subheadline.bold())
+                    .frame(minWidth: 52, alignment: .trailing)
+            }
+            .disabled(!engine.overspeedEnabled)
+            .opacity(engine.overspeedEnabled ? 1 : 0.4)
+            Text("自己定多少码算超速：超过设定码数就双哔提醒 + 界面红闪，降下来自动停。设置会记住。手动油门模式虚拟车速超了也会响，方便在家试。")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        .padding()
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+
     private var manualCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("油门").font(.headline)
@@ -165,6 +283,24 @@ struct ContentView: View {
                 Spacer()
                 Text("地板油").font(.footnote).foregroundStyle(.secondary)
             }
+            Text(engine.isHoldingThrottle ? "轰油门中…松开回落" : "按住轰油门")
+                .font(.title3.bold())
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 22)
+                .background(engine.isHoldingThrottle ? Color.red : Color.orange,
+                            in: RoundedRectangle(cornerRadius: 16))
+                .scaleEffect(engine.isHoldingThrottle ? 0.97 : 1)
+                .animation(.easeOut(duration: 0.12), value: engine.isHoldingThrottle)
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { _ in
+                            if !engine.isHoldingThrottle { engine.setThrottleHold(true) }
+                        }
+                        .onEnded { _ in engine.setThrottleHold(false) }
+                )
+            Text("在家模拟：按住按钮油门往上爬，松开自动回落到怠速；也可以拖上面滑杆定住油门。记得先点火。")
+                .font(.footnote).foregroundStyle(.secondary)
         }
         .padding()
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
