@@ -33,6 +33,20 @@ enum AccelerationTimerState: Equatable {
     case finished  // 已完成，等停车后重新待命
 }
 
+/// 2.0 单次骑行记录：点火开始、熄火结算，历史持久保存。
+struct RideRecord: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var startDate: Date
+    var endDate: Date
+    var durationSec: Double       // 全程时间（含停车等待）
+    var movingSec: Double         // 移动时间（车速 > 2 码）
+    var distanceKm: Double
+    var avgSpeedKmh: Double       // 全程平均 = 距离 / 全程时间
+    var movingAvgSpeedKmh: Double // 移动平均 = 距离 / 移动时间
+    var maxSpeedKmh: Double
+    var vehicleName: String
+}
+
 /// 车型：每种合成参数不同。
 enum VehicleType: String, CaseIterable, Identifiable {
     case v8 = "V8 肌肉"
@@ -295,6 +309,25 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var accelSplit10: Double?             // 0~10 码分段
     @Published var accelSplit20: Double?             // 0~20 码分段
     @Published var accelSplit30: Double?             // 0~30 码分段
+    // 2.0 单次骑行统计：点火开始、熄火结算
+    @Published var tripActive = false
+    @Published var tripElapsedSec: Double = 0        // 本次骑行已用时间（秒）
+    @Published var tripMovingSec: Double = 0         // 本次移动时间（车速 > 2 码）
+    @Published var tripDistanceKm: Double = 0
+    @Published var tripMaxSpeedKmh: Double = 0
+    @Published var tripStatusText = "点火后自动开始统计，熄火结算"
+    @Published var lastTrip: RideRecord?             // 上次结算（太短的不进历史也显示）
+    @Published var rideHistory: [RideRecord] = []    // 历史记录（新在前，最多 50 条）
+    /// 本次全程平均速度（距离 / 全程时间）
+    var tripAvgSpeedKmh: Double {
+        tripElapsedSec > 1 ? tripDistanceKm / (tripElapsedSec / 3600) : 0
+    }
+    /// 本次移动平均速度（距离 / 移动时间，不含等红灯）
+    var tripMovingAvgSpeedKmh: Double {
+        tripMovingSec > 1 ? tripDistanceKm / (tripMovingSec / 3600) : 0
+    }
+    /// 历史累计距离（公里）
+    var rideTotalDistanceKm: Double { rideHistory.reduce(0) { $0 + $1.distanceKm } }
     /// 当前目标怠速：冷启动时明显高于热车怠速，随暖机回落。
     var effectiveIdleRPM: Double { vehicle.idleRPM * (1 + 0.55 * coldFactor) }
 
@@ -341,6 +374,10 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var accelPeakSpeed: Double = 0
     private var accelPreviousSpeed: Double = 0
     private var accelPreviousDate: Date?
+    // 2.0 骑行统计内部状态
+    private var tripStartDate: Date?
+    private var lastTripLocation: CLLocation?
+    private var lastTripSpeedSampleKmh: Double = 0   // 上一个 GPS 速度样本，防跳变虚报最高速
 
     // 渲染线程参数
     private var renderRPM: Double = 0
@@ -436,6 +473,12 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         accelRunCount = UserDefaults.standard.integer(forKey: "accelRunCount")
         let savedBestDate = UserDefaults.standard.double(forKey: "accelBestDate")
         if savedBestDate > 0 { accelBestDate = Date(timeIntervalSince1970: savedBestDate) }
+        // 2.0 骑行历史恢复
+        if let data = UserDefaults.standard.data(forKey: "rideHistory"),
+           let decoded = try? JSONDecoder().decode([RideRecord].self, from: data) {
+            rideHistory = decoded
+            lastTrip = decoded.first
+        }
         setupAudio()
     }
 
@@ -466,6 +509,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         accelStartDate = nil
         accelIsNewBest = false
         accelStatusText = mode == .gps ? "停车停稳后自动待命" : "切到 GPS 车速模式后自动计时"
+        beginTrip()
         startAudio()
         startTimer()
         if mode == .gps { startLocation() }
@@ -476,6 +520,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     }
 
     func stopEngine() {
+        finishTrip()
         isStarting = false
         stopDecay = true
         isOverspeed = false
@@ -757,6 +802,91 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             : "完成！0~35 码 \(String(format: "%.2f", result)) 秒，停车后自动再来"
     }
 
+    // MARK: - 2.0 单次骑行统计（点火开始、熄火结算）
+
+    private func beginTrip() {
+        tripActive = true
+        tripStartDate = Date()
+        tripElapsedSec = 0
+        tripMovingSec = 0
+        tripDistanceKm = 0
+        tripMaxSpeedKmh = 0
+        lastTripLocation = nil
+        lastTripSpeedSampleKmh = 0
+        tripStatusText = mode == .gps ? "骑行统计中…熄火自动结算" : "手动模式只计时间，切 GPS 模式计距离"
+    }
+
+    /// 熄火结算：太短的（距离 < 0.1km 且时间 < 60 秒，多半是原地试声浪）只显示不进历史。
+    private func finishTrip() {
+        guard tripActive, let start = tripStartDate else { return }
+        tripActive = false
+        let now = Date()
+        tripElapsedSec = now.timeIntervalSince(start)
+        let record = RideRecord(
+            startDate: start,
+            endDate: now,
+            durationSec: tripElapsedSec,
+            movingSec: tripMovingSec,
+            distanceKm: tripDistanceKm,
+            avgSpeedKmh: tripAvgSpeedKmh,
+            movingAvgSpeedKmh: tripMovingAvgSpeedKmh,
+            maxSpeedKmh: tripMaxSpeedKmh,
+            vehicleName: vehicle.rawValue
+        )
+        lastTrip = record
+        if record.distanceKm >= 0.1 || record.durationSec >= 60 {
+            rideHistory.insert(record, at: 0)
+            if rideHistory.count > 50 { rideHistory = Array(rideHistory.prefix(50)) }
+            if let data = try? JSONEncoder().encode(rideHistory) {
+                UserDefaults.standard.set(data, forKey: "rideHistory")
+            }
+            tripStatusText = "已结算并存入历史，点火开始下一次"
+        } else {
+            tripStatusText = "本次太短未存历史，点火开始下一次"
+        }
+        tripStartDate = nil
+        lastTripLocation = nil
+    }
+
+    /// 清除全部骑行历史（保留上次结算显示）。
+    func clearRideHistory() {
+        rideHistory = []
+        UserDefaults.standard.removeObject(forKey: "rideHistory")
+    }
+
+    /// 每帧（20Hz）推进骑行时间与移动时间；距离在定位回调里按定位点累加。
+    private func updateTrip(now: Date) {
+        guard tripActive, let start = tripStartDate else { return }
+        tripElapsedSec = now.timeIntervalSince(start)
+        if mode == .gps && speedKmh > 2 {
+            tripMovingSec += 0.05
+        }
+    }
+
+    /// 定位回调里累加距离与最高速：过滤精度差、定位跳变和速度尖峰，防漂移虚报。
+    private func accumulateTripLocation(_ loc: CLLocation, gpsKmh: Double) {
+        guard tripActive, mode == .gps else { return }
+        // 最高速：只认精度够好的真实 GPS 速度，且与上一采样差不太离谱（防跳变尖峰）
+        if loc.horizontalAccuracy >= 0, loc.horizontalAccuracy < 25,
+           gpsKmh < 90, abs(gpsKmh - lastTripSpeedSampleKmh) < 25 || tripMaxSpeedKmh == 0 {
+            if gpsKmh > tripMaxSpeedKmh { tripMaxSpeedKmh = gpsKmh }
+        }
+        if loc.horizontalAccuracy >= 0, loc.horizontalAccuracy < 25 {
+            lastTripSpeedSampleKmh = gpsKmh
+        }
+        // 距离：相邻定位点距离累加；精度差的点不用，跳太远的段丢弃
+        guard loc.horizontalAccuracy >= 0, loc.horizontalAccuracy < 30 else { return }
+        if let last = lastTripLocation {
+            let segmentM = loc.distance(from: last)
+            let dt = loc.timestamp.timeIntervalSince(last.timestamp)
+            // 段长合理且隐含速度不离谱才计（电瓶车 < 90km/h），静止漂移小段也滤掉
+            if dt > 0, segmentM >= 2, segmentM < 300, segmentM / dt < 25 {
+                tripDistanceKm += segmentM / 1000
+            }
+        }
+        lastTripLocation = loc
+    }
+
     private func scheduleAuxAudioStopIfNeeded() {
         guard !isRunning && !isStarting && !stopDecay else { return }
         auxAudioStopWork?.cancel()
@@ -1005,6 +1135,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         lastSpeedKmh = kmh
         lastSpeedTime = now
         gpsSpeedKmh = kmh
+        accumulateTripLocation(loc, gpsKmh: kmh)
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
@@ -1021,6 +1152,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
 
     private func tick() {
         let now = Date()
+        updateTrip(now: now)
         let idle = effectiveIdleRPM
 
         if isStarting, let t0 = startTime {

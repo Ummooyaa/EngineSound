@@ -2,7 +2,7 @@
 
 # 🏎️ 声浪模拟 EngineSound
 
-![version](https://img.shields.io/badge/version-1.9-blue) ![iOS](https://img.shields.io/badge/iOS-17%2B-lightgrey) ![license](https://img.shields.io/badge/license-MIT-green) ![original](https://img.shields.io/badge/原创-非%20Fork-green)
+![version](https://img.shields.io/badge/version-2.0-blue) ![iOS](https://img.shields.io/badge/iOS-17%2B-lightgrey) ![license](https://img.shields.io/badge/license-MIT-green) ![original](https://img.shields.io/badge/原创-非%20Fork-green)
 
 **[English](#english) · [中文](#中文)**
 
@@ -31,6 +31,7 @@ EngineSound turns your e-bike into a sports car. GPS speed 0-35 km/h maps direct
 - **Exhaust valve (1.8)**: open = loud and raw with stronger bass and crackle, closed = muffled and neighbour-friendly; setting is remembered
 - **Dark racing UI (1.8)**: dark theme, orange/red accents, glowing ignition button
 - **Acceleration timer (1.9)**: 0-35 km/h launch timer (the e-bike 0-100) — stop and hold still to auto-arm, launch starts the clock automatically, hitting 35 stops it; 10/20/30 split times, last run, run count and all-time best (persisted, with date); aborted if you stop or slow down mid-run; GPS mode only
+- **Ride stats (2.0)**: ignition auto-starts a trip, shutdown auto-settles it — duration (plus moving time), GPS distance, average speed (overall and moving), top speed; history of the last 50 rides persisted with total distance, clearable; very short trips (<0.1km and <60s) are shown but not saved; distance/top-speed use accuracy- and jump-filtered GPS points
 - **Quieter noise layers (1.9)**: intake / mechanical / airflow noise cut to about a third, turbo blow-off hiss much softer and duller, backfire bursts halved — pulse, exhaust resonance and bass carry the sound, no more shasha hiss
 - Tachometer UI with redline, speed / gear / throttle readouts
 
@@ -40,7 +41,7 @@ Download the unsigned IPA from Releases, sideload with LiveContainer / SideStore
 ### Open Source
 This project is open source under the MIT License — free for everyone to use, learn from, modify and share. Issues and pull requests are welcome. Vehicle/brand names are used descriptively only to describe sound character; this project is not affiliated with any car or motorcycle manufacturer. The IPA is unsigned and must be sideloaded.
 
-**Keywords**: engine sound simulator, exhaust sound, V8 sound, car sound, GPS speed, fake engine noise, e-bike sound, rev simulator, reverse beeper, car horn, turn signal, cold start, exhaust valve, lean angle, barometer grade, compass, haptic engine vibration, acceleration timer, 0-35 launch timer
+**Keywords**: engine sound simulator, exhaust sound, V8 sound, car sound, GPS speed, fake engine noise, e-bike sound, rev simulator, reverse beeper, car horn, turn signal, cold start, exhaust valve, lean angle, barometer grade, compass, haptic engine vibration, acceleration timer, 0-35 launch timer, ride stats, trip computer, distance tracker
 
 ---
 
@@ -67,6 +68,7 @@ This project is open source under the MIT License — free for everyone to use, 
 - **排气阀门（1.8）**：开=通透炸裂、低音更猛、回火更响；关=闷声低调不扰民；设置会记住
 - **深色赛车风 UI（1.8）**：深色主题、橙红点缀、点火按钮发光
 - **加速计时（1.9）**：0~35 码起步计时（电瓶车版百公里）——停车停稳自动待命，起步自动开始，冲到 35 码自动停表；带 0~10/20/30 分段、上一趟成绩、完成趟数和历史最佳（持久保存带日期，可清除）；中途停下或明显减速作废；只认 GPS 真实车速，手动模式不计成绩
+- **骑行统计（2.0）**：点火自动开始、熄火自动结算——骑行时间（含移动时间）、GPS 距离、平均速度（全程含等红灯 + 移动均速）、最高速度；历史记录保留最近 50 次（带累计距离，可清除）；太短的（<0.1km 且 <60 秒）只显示不进历史；距离/最高速用精度与跳变过滤后的定位点累加，防漂移虚报
 - **噪声层压低（1.9）**：进气/机械/气流噪声整体压到约三分之一，涡轮泄压阀嘶声大幅减弱变闷，回火爆裂幅度减半——声浪以点火脉冲+排气共振+低音为主，不再莎莎响
 - 转速表界面（红线区）、车速/挡位/油门读数
 
@@ -82,6 +84,7 @@ XcodeGen 生成工程，GitHub Actions 自动打包未签名 IPA 并发布到 Re
 ### 版本记录
 | 版本 | 内容 |
 |---|---|
+| 2.0 | 单次骑行统计：点火开始、熄火结算，骑行时间/移动时间、GPS 距离、平均速度（全程+移动）、最高速度；历史记录最近 50 次持久保存（累计距离、可清除），太短不进历史；距离按定位点累加并过滤精度差/跳变/漂移，最高速防 GPS 尖峰；修复版本号不进 IPA（Info.plist 版本键指向 MARKETING_VERSION/CURRENT_PROJECT_VERSION，侧载页与界面徽标读真实版本） |
 | 1.9 | 加速计时：0~35 码起步自动计时（停稳待命、起步开始、35 码停表），10/20/30 分段、上一趟/完成趟数/历史最佳持久保存（带日期、可清除），中途停下或明显减速作废，只认 GPS 车速；所有噪声层再压低（进气/机械/气流约三分之一），泄压阀嘶声大幅减弱变闷，回火爆裂减半，干式离合敲击与低频轰鸣噪声同步压低 |
 | 1.8.2 | 页面瘦身：硬件/超速/音量/提示折叠进「更多设置」默认收起；倒车改为驾驶控制区醒目大按钮（R 挡红橙高亮） |
 | 1.8.1 | 修复极速/高转变成「海洋噪声」：进气共振噪声/气流底噪/机械噪声在转速比过半后平滑退让（红线只留 12%/10%/25%），排气脉冲高转缩短宽度、归一化放宽，并新增直达脉冲层扛起高转点火基频与谐波 |

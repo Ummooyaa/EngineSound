@@ -22,6 +22,13 @@ struct ContentView: View {
     @StateObject private var engine = EngineManager()
     @State private var overspeedFlash = false
 
+    /// 界面徽标直接读 IPA 的真实版本（Info.plist），和侧载页显示永远一致，不再写死。
+    private var appVersionText: String {
+        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        return "\(v) (\(b))"
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
@@ -29,6 +36,7 @@ struct ContentView: View {
                 gaugeCard
                 startButton
                 accelerationCard
+                tripCard
                 controlsCard
                 vehicleCard
                 modeCard
@@ -59,7 +67,7 @@ struct ContentView: View {
                 Image(systemName: "flag.checkered")
                     .font(.title2.bold()).foregroundStyle(Racing.accent)
                 Text("声浪模拟").font(.largeTitle.bold()).foregroundStyle(.white)
-                Text("1.9")
+                Text(appVersionText)
                     .font(.caption.bold()).foregroundStyle(.white)
                     .padding(.horizontal, 8).padding(.vertical, 3)
                     .background(LinearGradient(colors: [Racing.accent, Racing.accent2],
@@ -293,6 +301,113 @@ struct ContentView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
         .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    /// 2.0 单次骑行统计：点火开始、熄火结算，带历史记录
+    private var tripCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "map.fill")
+                    .font(.title3.bold()).foregroundStyle(Racing.accent)
+                Text("骑行统计").font(.headline).foregroundStyle(.white)
+                if engine.tripActive {
+                    Text("统计中")
+                        .font(.caption.bold()).foregroundStyle(.black)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Color.green, in: Capsule())
+                }
+                Spacer()
+                Text(engine.tripStatusText)
+                    .font(.caption).foregroundStyle(.white.opacity(0.55))
+                    .multilineTextAlignment(.trailing)
+            }
+
+            // 本次四项：时间 / 距离 / 平均速度 / 最高速度
+            HStack(spacing: 10) {
+                tripStatView(icon: "clock.fill", title: "骑行时间",
+                             value: formatDuration(engine.tripElapsedSec),
+                             sub: "移动 \(formatDuration(engine.tripMovingSec))")
+                tripStatView(icon: "road.lanes", title: "距离",
+                             value: formatDistance(engine.tripDistanceKm),
+                             sub: engine.mode == .gps ? "GPS 累计" : "手动不计")
+            }
+            HStack(spacing: 10) {
+                tripStatView(icon: "gauge.medium", title: "平均速度",
+                             value: String(format: "%.1f 码", engine.tripAvgSpeedKmh),
+                             sub: "移动均速 \(String(format: "%.1f", engine.tripMovingAvgSpeedKmh)) 码")
+                tripStatView(icon: "flame.fill", title: "最高速度",
+                             value: String(format: "%.0f 码", engine.tripMaxSpeedKmh),
+                             sub: "本次最高")
+            }
+
+            // 上次结算
+            if !engine.tripActive, let last = engine.lastTrip {
+                Text("上次：\(formatDistance(last.distanceKm)) · \(formatDuration(last.durationSec)) · 均速 \(String(format: "%.1f", last.avgSpeedKmh)) 码 · 最高 \(String(format: "%.0f", last.maxSpeedKmh)) 码 · \(last.vehicleName)")
+                    .font(.footnote).foregroundStyle(.white.opacity(0.75))
+            }
+
+            // 历史记录（最近 5 条）
+            if !engine.rideHistory.isEmpty {
+                Divider().overlay(Color.white.opacity(0.12))
+                HStack {
+                    Text("历史记录（共 \(engine.rideHistory.count) 次 · 累计 \(formatDistance(engine.rideTotalDistanceKm))）")
+                        .font(.subheadline.bold()).foregroundStyle(.white)
+                    Spacer()
+                    Button("清除历史") { engine.clearRideHistory() }
+                        .font(.caption.bold())
+                        .buttonStyle(.bordered)
+                        .tint(.white.opacity(0.7))
+                }
+                ForEach(engine.rideHistory.prefix(5)) { record in
+                    HStack(spacing: 8) {
+                        Text(record.startDate.formatted(date: .abbreviated, time: .shortened))
+                            .font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Text("\(formatDistance(record.distanceKm)) · \(formatDuration(record.durationSec)) · 均 \(String(format: "%.0f", record.avgSpeedKmh)) · 最高 \(String(format: "%.0f", record.maxSpeedKmh)) 码")
+                            .font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.85))
+                    }
+                }
+                Text("点火自动开始、熄火自动结算；太短的（<0.1km 且 <60 秒）不进历史。平均速度含等红灯，移动均速不含。")
+                    .font(.caption).foregroundStyle(.white.opacity(0.55))
+            } else {
+                Text("点火自动开始、熄火自动结算，骑一趟就有历史记录。")
+                    .font(.caption).foregroundStyle(.white.opacity(0.55))
+            }
+        }
+        .padding()
+        .racingCard()
+        .overlay {
+            if engine.tripActive {
+                RoundedRectangle(cornerRadius: 20).stroke(Color.green.opacity(0.55), lineWidth: 2)
+            }
+        }
+    }
+
+    private func tripStatView(icon: String, title: String, value: String, sub: String) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: icon).font(.title3).foregroundStyle(Racing.accent)
+            Text(value).font(.title3.bold().monospacedDigit()).foregroundStyle(.white)
+                .lineLimit(1).minimumScaleFactor(0.7)
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(sub).font(.caption2).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+        .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    /// 秒 → 12:34 或 1:02:03
+    private func formatDuration(_ sec: Double) -> String {
+        let total = Int(sec.rounded())
+        let h = total / 3600, m = (total % 3600) / 60, s = total % 60
+        if h > 0 { return String(format: "%d:%02d:%02d", h, m, s) }
+        return String(format: "%d:%02d", m, s)
+    }
+
+    /// 公里 → 850 米 / 3.25 公里
+    private func formatDistance(_ km: Double) -> String {
+        if km < 1 { return "\(Int((km * 1000).rounded())) 米" }
+        return String(format: "%.2f 公里", km)
     }
 
     /// 1.8 驾驶控制：喇叭 / 转向灯 / 排气阀门
