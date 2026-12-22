@@ -2,7 +2,7 @@
 
 # 🏎️ 声浪模拟 EngineSound
 
-![version](https://img.shields.io/badge/version-1.7-blue) ![iOS](https://img.shields.io/badge/iOS-17%2B-lightgrey) ![original](https://img.shields.io/badge/原创-非%20Fork-green)
+![version](https://img.shields.io/badge/version-1.7.1-blue) ![iOS](https://img.shields.io/badge/iOS-17%2B-lightgrey) ![original](https://img.shields.io/badge/原创-非%20Fork-green)
 
 **[English](#english) · [中文](#中文)**
 
@@ -62,6 +62,7 @@ XcodeGen 生成工程，GitHub Actions 自动打包未签名 IPA 并发布到 Re
 ### 版本记录
 | 版本 | 内容 |
 |---|---|
+| 1.7.1 | 修复低速 4~5 码滋滋声：机械高通嘶声/进气噪声/气流底噪加低速噪声门（3 码以下近乎关死、12 码全开），点火脉冲激励平滑去咔哒混叠，低速消音器更闷 |
 | 1.7 | 仿真度大升级：谐波正弦叠加改为物理模型——真实点火间隔脉冲串 + 排气管共振峰滤波 + 进气噪声 + 机械噪声 + 消音器低通随油门开合 + 怠速抖动/各缸不均衡 + 左右缸组交替立体声 |
 | 1.6 | 车型扩充到十二种：新增兰博基尼 V10/玛莎拉蒂 V8/法拉利 V12/保时捷水平六缸/道奇地狱猫机械增压/哈雷 V 双缸/川崎四缸/杜卡迪 L 双缸，每种合成参数区分（增压啸叫/不均匀点火/干式离合哒哒/回火加成）；车型卡片改三列 |
 | 1.5.1 | 删除电车低速提示音，保留四种车型（V8/V12/摩托/涡轮四缸） |

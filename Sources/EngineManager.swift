@@ -337,6 +337,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var intakeY1: Double = 0
     private var intakeY2: Double = 0
     private var mechLP: Double = 0
+    private var mechSmooth: Double = 0
+    private var excLP: Double = 0
     private var tickEnv: Double = 0
     private var idlePhase: Double = 0
 
@@ -883,6 +885,13 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             // 1.7 物理声学模型：点火脉冲串激励排气管共振峰 + 进气噪声 + 机械噪声。
             // 压弯时声浪更亮更炸，上坡负荷更沉
             let sharpness = min(1, max(0, (rpmNow - veh.idleRPM) / max(1, veh.redlineRPM - veh.idleRPM) + abs(lean) * 0.25))
+            // 1.7.1 低速噪声门：4~5 码时转速只比怠速高一点，机械高通嘶声/进气噪声/
+            // 气流底噪若不衰减会盖过排气低频，听起来滋滋响。按车速+转速双路平滑开门：
+            // 3 码以下/怠速近乎关死，12 码或转速比 0.32 以上全开；手动轰油门靠转速路开门。
+            let speedGateRaw = min(1, max(0, (self.renderSpeedKmh - 3) / 9))
+            let rpmGateRaw = min(1, max(0, (sharpness - 0.04) / 0.28))
+            let gateRaw = max(speedGateRaw, rpmGateRaw)
+            let noiseGate = gateRaw * gateRaw * (3 - 2 * gateRaw)   // smoothstep 防突变
             let intervals = veh.firingIntervals
             if self.firingIndex >= intervals.count { self.firingIndex = 0 }
             // 排气共振器系数（双极点共振器）：油门深时排气温度高，共振频率微升
@@ -897,7 +906,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 resCoeffR.append((2 * rr * cos(2 * Double.pi * fr / sampleRate), rr * rr, (1 - rr) * gain))
             }
             // 消音器低通：收油闷、全油门通透
-            let mufflerCutoff = min(6000, max(400, veh.mufflerBaseHz * (0.5 + thr * 1.8 + sharpness)))
+            // 低速消音器更闷（真车低速排气本就闷），压掉共振峰高频滋滋成分
+            let mufflerCutoff = min(6000, max(400, veh.mufflerBaseHz * (0.5 + thr * 1.8 + sharpness) * (0.6 + 0.4 * noiseGate)))
             let mufflerA = 1 - exp(-2 * Double.pi * mufflerCutoff / sampleRate)
             // 排气脉冲衰减：油门越深缸压越高，脉冲越尖锐
             let pulseTau = veh.pulseTauMs / 1000 * (1.3 - 0.6 * thr)
@@ -956,10 +966,15 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     self.bankPan = -self.bankPan == 0 ? 0.15 : -self.bankPan
                     self.tickEnv = 1   // 气门机械敲击
                 }
-                // 排气脉冲激励：衰减脉冲 + 微分边沿（油门深边沿越陡越炸）
-                let excitation = self.pulseEnv + (self.pulseEnv - self.prevPulseEnv) * (0.5 + thr)
+                // 排气脉冲激励：衰减脉冲 + 微分边沿（油门深边沿越陡越炸）。
+                // 1.7.1：点火瞬间 pulseEnv 单样本跳到 1 是宽带咔哒（混叠），低速点火稀疏时
+                // 每个咔哒都听得清。低速削弱微分边沿 + 激励低通平滑上升沿，高转恢复陡峭。
+                let rawExcitation = self.pulseEnv
+                    + (self.pulseEnv - self.prevPulseEnv) * (0.5 + thr) * (0.25 + 0.75 * noiseGate)
                 self.prevPulseEnv = self.pulseEnv
                 self.pulseEnv *= pulseDecay
+                self.excLP += (0.12 + 0.5 * sharpness) * (rawExcitation - self.excLP)
+                let excitation = self.excLP
                 // 排气管共振峰并联（左右声道微失谐 + 缸组交替声像）
                 var exhaustL = 0.0
                 var exhaustR = 0.0
@@ -991,19 +1006,25 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 self.intakeY2 = self.intakeY1
                 self.intakeY1 = intakeY
                 let intake = intakeY * veh.intakeAmount * pow(thr, 1.5) * (0.55 + 0.45 * min(1, self.pulseEnv)) * 0.5
+                    * (0.15 + 0.85 * noiseGate)
                 sampleL += intake
                 sampleR += intake
-                // 机械噪声：高通嘶声随转速涨 + 气门敲击
+                // 机械噪声：高通嘶声随转速涨 + 气门敲击。
+                // 1.7.1：高通白噪声直出是滋滋声主凶——再过一级低通磨掉极高频，
+                // 气门敲击降幅+慢衰减（少咔哒多闷响），整体乘低速噪声门。
                 self.mechLP += 0.08 * (white - self.mechLP)
-                let mech = ((white - self.mechLP) * (0.15 + 0.5 * sharpness) + self.tickEnv * white * 0.6)
+                let mechRaw = ((white - self.mechLP) * (0.15 + 0.5 * sharpness)
+                    + self.tickEnv * white * 0.25 * (0.3 + 0.7 * noiseGate))
                     * veh.mechAmount * 0.10 * (0.3 + 0.7 * sharpness)
-                self.tickEnv *= 0.92
+                self.mechSmooth += (0.25 + 0.45 * sharpness) * (mechRaw - self.mechSmooth)
+                let mech = self.mechSmooth * (0.05 + 0.95 * noiseGate)
+                self.tickEnv *= 0.96
                 sampleL += mech
                 sampleR += mech
                 // 排气气流噪声（旧 noiseState 保留作气流底噪）
                 let cutoff = 0.04 + 0.25 * thr + 0.15 * sharpness
                 self.noiseState += cutoff * (white - self.noiseState)
-                let flowNoise = self.noiseState * (0.05 + 0.18 * thr)
+                let flowNoise = self.noiseState * (0.05 + 0.18 * thr) * (0.2 + 0.8 * noiseGate)
                 sampleL += flowNoise
                 sampleR += flowNoise
                 var sample = (sampleL + sampleR) / 2
@@ -1019,7 +1040,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     // 干式离合哒哒声：怠速/低油门时随机敲击
                     if Double.random(in: 0...1) < 0.0025 { self.cracklePhase = 0 }
                     if self.cracklePhase < 40 {
-                        sample += (1 - self.cracklePhase / 40) * 0.22 * (0.35 - thr) / 0.35 * Double.random(in: -1...1)
+                        sample += (1 - self.cracklePhase / 40) * 0.12 * (0.35 - thr) / 0.35 * Double.random(in: -1...1)
                     }
                     self.cracklePhase += 1
                 }
