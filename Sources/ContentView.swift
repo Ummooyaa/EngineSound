@@ -1,5 +1,23 @@
 import SwiftUI
 
+/// 1.8 深色赛车风配色
+enum Racing {
+    static let bgTop = Color(red: 0.05, green: 0.05, blue: 0.08)
+    static let bgBottom = Color(red: 0.10, green: 0.04, blue: 0.04)
+    static let card = Color.white.opacity(0.06)
+    static let border = Color.white.opacity(0.10)
+    static let accent = Color.orange
+    static let accent2 = Color.red
+}
+
+extension View {
+    func racingCard() -> some View {
+        self.background(Racing.card, in: RoundedRectangle(cornerRadius: 20))
+            .overlay(RoundedRectangle(cornerRadius: 20).stroke(Racing.border, lineWidth: 1))
+            .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+    }
+}
+
 struct ContentView: View {
     @StateObject private var engine = EngineManager()
     @State private var overspeedFlash = false
@@ -8,9 +26,10 @@ struct ContentView: View {
         ScrollView {
             VStack(spacing: 16) {
                 header
-                vehicleCard
                 gaugeCard
                 startButton
+                controlsCard
+                vehicleCard
                 modeCard
                 reverseCard
                 hardwareCard
@@ -21,16 +40,34 @@ struct ContentView: View {
             }
             .padding()
         }
-        .background(Color(.systemGroupedBackground))
+        .background(
+            LinearGradient(colors: [Racing.bgTop, Racing.bgBottom],
+                           startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+        )
+        .preferredColorScheme(.dark)
+        .tint(Racing.accent)
     }
 
     private var header: some View {
-        VStack(spacing: 4) {
-            Text("声浪模拟").font(.largeTitle.bold())
-            Text("Engine Sound · 时速 0~35 直接拉满声浪")
-                .font(.subheadline).foregroundStyle(.secondary)
+        VStack(spacing: 6) {
+            HStack(spacing: 10) {
+                Image(systemName: "flag.checkered")
+                    .font(.title2.bold()).foregroundStyle(Racing.accent)
+                Text("声浪模拟").font(.largeTitle.bold()).foregroundStyle(.white)
+                Text("1.8")
+                    .font(.caption.bold()).foregroundStyle(.white)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(LinearGradient(colors: [Racing.accent, Racing.accent2],
+                                               startPoint: .leading, endPoint: .trailing),
+                                in: Capsule())
+            }
+            Text("ENGINE SOUND · 时速 0~35 直接拉满声浪")
+                .font(.caption.bold()).foregroundStyle(.white.opacity(0.55))
+                .tracking(1.5)
         }
         .frame(maxWidth: .infinity)
+        .padding(.top, 4)
     }
 
     private var gaugeCard: some View {
@@ -41,7 +78,7 @@ struct ContentView: View {
             VStack(spacing: 0) {
                 Text("\(Int(engine.speedKmh.rounded()))")
                     .font(.system(size: 76, weight: .heavy, design: .rounded).monospacedDigit())
-                    .foregroundStyle(engine.isOverspeed ? .red : .primary)
+                    .foregroundStyle(engine.isOverspeed ? .red : .white)
                     .contentTransition(.numericText())
                     .animation(.spring(response: 0.4, dampingFraction: 0.85), value: Int(engine.speedKmh.rounded()))
                 Text("km/h · 码").font(.subheadline.bold()).foregroundStyle(.secondary)
@@ -56,13 +93,23 @@ struct ContentView: View {
             }
             Text("运动状态：\(engine.motionStateText) · 前后加速度 \(String(format: "%+.2f", engine.longitudinalAccelG))g")
                 .font(.footnote).foregroundStyle(engine.effectiveReverse ? .orange : .secondary)
+            if engine.isColdStart {
+                VStack(spacing: 4) {
+                    Label("冷启动高怠速 · 暖机中（目标怠速 \(Int(engine.effectiveIdleRPM)) rpm）",
+                          systemImage: "thermometer.snowflake")
+                        .font(.footnote.bold()).foregroundStyle(.cyan)
+                    ProgressView(value: engine.warmupProgress)
+                        .tint(.cyan)
+                        .frame(maxWidth: 240)
+                }
+            }
             if engine.mode == .gps {
                 Text(engine.locationStatusText + (engine.gpsAccuracy >= 0 ? " · 精度 \(Int(engine.gpsAccuracy))m" : ""))
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
         .padding()
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .racingCard()
         .overlay {
             if engine.isOverspeed {
                 RoundedRectangle(cornerRadius: 16)
@@ -100,8 +147,112 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(engine.isRunning ? .red : .green)
+        .foregroundStyle(.white)
+        .background(
+            LinearGradient(colors: engine.isRunning ? [.red, .orange] : [.green, .teal],
+                           startPoint: .leading, endPoint: .trailing),
+            in: RoundedRectangle(cornerRadius: 18))
+        .shadow(color: (engine.isRunning ? Color.red : Color.green).opacity(0.45), radius: 12, y: 4)
+    }
+
+
+    /// 1.8 驾驶控制：喇叭 / 转向灯 / 排气阀门
+    private var controlsCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("驾驶控制").font(.headline).foregroundStyle(.white)
+
+            // 喇叭：按住响、松开停（未点火也能按）
+            HStack(spacing: 12) {
+                VStack(spacing: 4) {
+                    Image(systemName: "megaphone.fill")
+                        .font(.system(size: 30))
+                        .foregroundStyle(engine.isHornPressed ? .white : Racing.accent)
+                    Text(engine.isHornPressed ? "喇叭响着…" : "按住喇叭")
+                        .font(.caption.bold()).foregroundStyle(.white)
+                }
+                .frame(width: 104, height: 84)
+                .background(
+                    engine.isHornPressed
+                        ? AnyShapeStyle(LinearGradient(colors: [Racing.accent, Racing.accent2],
+                                                       startPoint: .top, endPoint: .bottom))
+                        : AnyShapeStyle(Color.white.opacity(0.07)),
+                    in: RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16)
+                    .stroke(engine.isHornPressed ? Racing.accent : Racing.border, lineWidth: 1))
+                .scaleEffect(engine.isHornPressed ? 0.96 : 1)
+                .animation(.easeOut(duration: 0.1), value: engine.isHornPressed)
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { _ in
+                            if !engine.isHornPressed { engine.setHornPressed(true) }
+                        }
+                        .onEnded { _ in engine.setHornPressed(false) }
+                )
+                .accessibilityLabel("喇叭，按住响")
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("转向灯").font(.subheadline.bold()).foregroundStyle(.white)
+                    HStack(spacing: 8) {
+                        ForEach(TurnSignal.allCases) { signal in
+                            turnSignalButton(signal)
+                        }
+                    }
+                    Text("继电器哒哒声 + 箭头闪烁，左右转向分开控制。")
+                        .font(.caption).foregroundStyle(.white.opacity(0.55))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            Divider().overlay(Color.white.opacity(0.12))
+
+            // 排气阀门：开=炸，关=闷
+            HStack(spacing: 12) {
+                Image(systemName: engine.exhaustValveOpen ? "flame.fill" : "moon.fill")
+                    .font(.title2)
+                    .foregroundStyle(engine.exhaustValveOpen ? Racing.accent : .cyan)
+                    .frame(width: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("排气阀门 \(engine.exhaustValveOpen ? "开 · 炸" : "关 · 闷")")
+                        .font(.subheadline.bold()).foregroundStyle(.white)
+                    Text(engine.exhaustValveOpen
+                         ? "阀门全开：排气通透、低音更猛、回火更响。"
+                         : "阀门关闭：排气闷声、低调不扰民。")
+                        .font(.caption).foregroundStyle(.white.opacity(0.55))
+                }
+                Spacer()
+                Toggle("", isOn: Binding(
+                    get: { engine.exhaustValveOpen },
+                    set: { engine.setExhaustValveOpen($0) }
+                ))
+                .labelsHidden()
+                .tint(Racing.accent)
+            }
+        }
+        .padding()
+        .racingCard()
+    }
+
+    private func turnSignalButton(_ signal: TurnSignal) -> some View {
+        let selected = engine.turnSignal == signal
+        return TimelineView(.periodic(from: .now, by: 0.353)) { context in
+            let blinkOn = Int(context.date.timeIntervalSince1970 / 0.353) % 2 == 0
+            Button {
+                engine.setTurnSignal(selected && signal != .off ? .off : signal)
+            } label: {
+                VStack(spacing: 3) {
+                    Image(systemName: signal.icon)
+                        .font(.headline)
+                        .opacity(selected && signal != .off && !blinkOn ? 0.25 : 1)
+                    Text(signal.rawValue).font(.caption.bold())
+                }
+                .foregroundStyle(selected ? .black : .white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+                .background(selected ? Color.green : Color.white.opacity(0.08),
+                            in: RoundedRectangle(cornerRadius: 12))
+            }
+            .buttonStyle(.plain)
+        }
     }
 
     private var vehicleCard: some View {
@@ -116,8 +267,8 @@ struct ContentView: View {
                             Image(systemName: v.icon)
                                 .font(.system(size: 24))
                                 .frame(width: 44, height: 44)
-                                .background(engine.vehicle == v ? Color.orange.opacity(0.2) : Color.gray.opacity(0.12), in: Circle())
-                                .foregroundStyle(engine.vehicle == v ? .orange : .primary)
+                                .background(engine.vehicle == v ? Color.orange.opacity(0.2) : Color.white.opacity(0.08), in: Circle())
+                                .foregroundStyle(engine.vehicle == v ? .orange : .white)
                             Text(v.rawValue).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.7)
                             Text(v.subtitle).font(.caption2).foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
@@ -126,14 +277,14 @@ struct ContentView: View {
                         .padding(.vertical, 10)
                     }
                     .buttonStyle(.bordered)
-                    .tint(engine.vehicle == v ? .orange : .gray)
+                    .tint(engine.vehicle == v ? .orange : .white.opacity(0.35))
                 }
             }
             Toggle("换挡音效（电瓶车无换挡，默认关）", isOn: $engine.shiftEffectEnabled)
                 .font(.subheadline)
         }
         .padding()
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .racingCard()
     }
 
     private var modeCard: some View {
@@ -154,7 +305,7 @@ struct ContentView: View {
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .padding()
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .racingCard()
     }
 
     private var reverseCard: some View {
@@ -178,7 +329,7 @@ struct ContentView: View {
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .padding()
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .racingCard()
     }
 
     private var hardwareCard: some View {
@@ -191,13 +342,13 @@ struct ContentView: View {
                     Spacer()
                     Text("\(engine.leanText) \(Int(abs(engine.leanDegrees).rounded()))°")
                         .font(.subheadline.bold())
-                        .foregroundStyle(abs(engine.leanDegrees) > 15 ? .orange : .primary)
+                        .foregroundStyle(abs(engine.leanDegrees) > 15 ? .orange : .white)
                     Spacer()
                     Text("右倾").font(.caption).foregroundStyle(.secondary)
                 }
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.gray.opacity(0.2)).frame(height: 10)
+                        Capsule().fill(Color.white.opacity(0.14)).frame(height: 10)
                         Capsule().fill(Color.orange).frame(width: 22, height: 22)
                             .offset(x: (geo.size.width - 22) * CGFloat(min(1, max(0, (engine.leanDegrees + 45) / 90))))
                     }
@@ -233,7 +384,7 @@ struct ContentView: View {
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .padding()
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .racingCard()
     }
 
     private func hardwareStat(icon: String, title: String, value: String, sub: String) -> some View {
@@ -245,7 +396,7 @@ struct ContentView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
-        .background(Color.gray.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+        .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
     }
 
     private var overspeedCard: some View {
@@ -271,7 +422,7 @@ struct ContentView: View {
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .padding()
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .racingCard()
     }
 
     private var manualCard: some View {
@@ -303,7 +454,7 @@ struct ContentView: View {
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .padding()
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .racingCard()
     }
 
     private var volumeCard: some View {
@@ -318,7 +469,7 @@ struct ContentView: View {
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .padding()
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .racingCard()
     }
 
     private var tipsCard: some View {
@@ -329,7 +480,7 @@ struct ContentView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .racingCard()
     }
 }
 
@@ -359,7 +510,7 @@ struct RPMGauge: View, Animatable {
             bg.addArc(center: center, radius: radius,
                       startAngle: .degrees(startAngle), endAngle: .degrees(startAngle + sweep),
                       clockwise: false)
-            ctx.stroke(bg, with: .color(.gray.opacity(0.3)), lineWidth: 10)
+            ctx.stroke(bg, with: .color(.white.opacity(0.14)), lineWidth: 10)
 
             // 红线弧（6500 起）
             let gaugeMax = redline * 1.07
@@ -377,10 +528,10 @@ struct RPMGauge: View, Animatable {
                 let p2 = point(angleDeg: ang, r: radius - 26)
                 var tick = Path()
                 tick.move(to: p1); tick.addLine(to: p2)
-                ctx.stroke(tick, with: .color(i >= 7 ? .red : .primary), lineWidth: 2)
+                ctx.stroke(tick, with: .color(i >= 7 ? .red : .white.opacity(0.75)), lineWidth: 2)
                 let labelPos = point(angleDeg: ang, r: radius - 42)
                 ctx.draw(Text("\(Int((gaugeMax / 8 * Double(i) / 1000).rounded()))").font(.caption.bold())
-                    .foregroundColor(i >= 7 ? .red : .primary), at: labelPos)
+                    .foregroundColor(i >= 7 ? .red : .white.opacity(0.8)), at: labelPos)
             }
 
             // 指针
@@ -395,7 +546,7 @@ struct RPMGauge: View, Animatable {
 
             // 转速数字
             ctx.draw(Text("\(Int(rpm.rounded())) rpm")
-                .font(.title3.bold().monospacedDigit()),
+                .font(.title3.bold().monospacedDigit()).foregroundColor(.white),
                      at: CGPoint(x: center.x, y: center.y - radius * 0.38))
         }
     }

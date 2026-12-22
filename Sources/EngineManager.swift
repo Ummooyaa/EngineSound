@@ -5,6 +5,20 @@ import CoreMotion
 import CoreHaptics
 import Combine
 
+enum TurnSignal: String, CaseIterable, Identifiable {
+    case off = "关闭"
+    case left = "左转"
+    case right = "右转"
+    var id: String { rawValue }
+    var icon: String {
+        switch self {
+        case .off: return "arrow.left.and.right"
+        case .left: return "arrow.left"
+        case .right: return "arrow.right"
+        }
+    }
+}
+
 enum DriveMode: String, CaseIterable, Identifiable {
     case gps = "GPS 车速"
     case manual = "手动油门"
@@ -254,6 +268,14 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var hapticsEnabled = true          // 震动马达模拟引擎震动
     @Published var torchReverseEnabled = false    // 闪光灯倒车闪烁（可选，默认关）
     @Published var hardwareStatusText = "点火后开始识别硬件"
+    // 1.8 喇叭 / 转向灯 / 冷启动 / 排气阀门
+    @Published var isHornPressed = false
+    @Published var turnSignal: TurnSignal = .off
+    @Published var exhaustValveOpen = true       // 开=炸，关=闷
+    @Published var isColdStart = false           // 冷启动高怠速暖机中
+    @Published var warmupProgress: Double = 1    // 0=刚冷启动，1=暖机完成
+    /// 当前目标怠速：冷启动时明显高于热车怠速，随暖机回落。
+    var effectiveIdleRPM: Double { vehicle.idleRPM * (1 + 0.55 * coldFactor) }
 
     /// 时速映射按 0~35 拉满（35 码拉满红线）
     private let fullSpeedKmh = 35.0
@@ -287,6 +309,11 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var manualGearHold: Double = 0
     private var throttleHoldDecay = false      // 松开长按后油门回落中
     private var lastThrottle: Double = 0
+    private var coldFactor: Double = 0           // 1=完全冷车，0=热车
+    private var initialColdFactor: Double = 0
+    private var warmthAtStop: Double = 0
+    private var lastStopDate: Date?
+    private var auxAudioStopWork: DispatchWorkItem?
 
     // 渲染线程参数
     private var renderRPM: Double = 0
@@ -300,6 +327,11 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var renderOverspeed = false
     private var renderLean: Double = 0            // -1~1，压弯方向与幅度
     private var renderGrade: Double = 0           // -1~1，上坡负荷
+    private var renderHorn = false
+    private var renderTurnSignal: TurnSignal = .off
+    private var renderExhaustValveOpen = true
+    private var renderColdFactor: Double = 0
+    private var renderIdleRPM: Double = 800
 
     private let audioEngine = AVAudioEngine()
     private var sourceNode: AVAudioSourceNode?
@@ -341,6 +373,11 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var excLP: Double = 0
     private var tickEnv: Double = 0
     private var idlePhase: Double = 0
+    private var hornGainSmooth: Double = 0
+    private var hornPhase1: Double = 0
+    private var hornPhase2: Double = 0
+    private var turnSignalTime: Double = 0
+    private var exhaustValveSmooth: Double = 1   // 1=阀门全开，0=关闭
 
     override init() {
         super.init()
@@ -353,6 +390,11 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             hapticsEnabled = UserDefaults.standard.bool(forKey: "hapticsEnabled")
         }
         torchReverseEnabled = UserDefaults.standard.bool(forKey: "torchReverseEnabled")
+        if UserDefaults.standard.object(forKey: "exhaustValveOpen") != nil {
+            exhaustValveOpen = UserDefaults.standard.bool(forKey: "exhaustValveOpen")
+        }
+        renderExhaustValveOpen = exhaustValveOpen
+        exhaustValveSmooth = exhaustValveOpen ? 1 : 0
         let savedLimit = UserDefaults.standard.double(forKey: "overspeedLimitKmh")
         if savedLimit >= 10 { overspeedLimitKmh = savedLimit }
         setupAudio()
@@ -365,6 +407,17 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     func startEngine() {
         guard !isRunning && !isStarting else { return }
         stopDecay = false
+        // 冷启动判定：首次启动为冷车；熄火后按停放时长逐渐变冷，
+        // 短时间重启保留余温，不会每次都高怠速。
+        if let lastStopDate {
+            let parked = Date().timeIntervalSince(lastStopDate)
+            coldFactor = min(1, max(0, (1 - warmthAtStop) + parked / 1800))
+        } else {
+            coldFactor = 1
+        }
+        initialColdFactor = coldFactor
+        isColdStart = coldFactor > 0.08
+        warmupProgress = isColdStart ? 0 : 1
         isStarting = true
         startTime = Date()
         gear = 1
@@ -444,6 +497,54 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         torchReverseEnabled = on
         UserDefaults.standard.set(on, forKey: "torchReverseEnabled")
         if !on { setTorch(false) }
+    }
+
+    /// 喇叭：按住响、松开停。未点火时也能按（辅助音频），像真车喇叭不依赖发动机转速。
+    func setHornPressed(_ pressed: Bool) {
+        isHornPressed = pressed
+        renderHorn = pressed
+        renderVolume = volume
+        if pressed {
+            auxAudioStopWork?.cancel()
+            startAudio()
+            renderRunning = true
+        } else {
+            scheduleAuxAudioStopIfNeeded()
+        }
+    }
+
+    /// 转向灯：左/右/关，继电器哒哒声由渲染层按固定节拍合成。
+    func setTurnSignal(_ signal: TurnSignal) {
+        turnSignal = signal
+        renderTurnSignal = signal
+        renderVolume = volume
+        if signal != .off {
+            auxAudioStopWork?.cancel()
+            startAudio()
+            renderRunning = true
+        } else {
+            scheduleAuxAudioStopIfNeeded()
+        }
+    }
+
+    /// 排气阀门：开=通透炸裂，关=闷声低调。设置会记住。
+    func setExhaustValveOpen(_ open: Bool) {
+        exhaustValveOpen = open
+        renderExhaustValveOpen = open
+        UserDefaults.standard.set(open, forKey: "exhaustValveOpen")
+    }
+
+    private func scheduleAuxAudioStopIfNeeded() {
+        guard !isRunning && !isStarting && !stopDecay else { return }
+        auxAudioStopWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.isRunning, !self.isStarting,
+                  !self.isHornPressed, self.turnSignal == .off else { return }
+            self.renderRunning = false
+            self.stopAudio()
+        }
+        auxAudioStopWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: work)
     }
 
     // MARK: - 硬件：气压计 / 指南针 / 震动 / 闪光灯
@@ -697,7 +798,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
 
     private func tick() {
         let now = Date()
-        let idle = vehicle.idleRPM
+        let idle = effectiveIdleRPM
 
         if isStarting, let t0 = startTime {
             let t = now.timeIntervalSince(t0)
@@ -706,7 +807,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 throttle = 0.15
             } else if t < 1.7 {
                 let k = (t - 1.1) / 0.6
-                rpm = idle + 1400 * sin(k * .pi)
+                rpm = idle + (900 + 700 * coldFactor) * sin(k * .pi)   // 冷启动点火冲得更高
                 throttle = 0.4
             } else {
                 isStarting = false
@@ -724,7 +825,14 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 stopDecay = false
                 isOverspeed = false
                 isRunning = false
-                stopAudio()
+                warmthAtStop = 1 - coldFactor
+                lastStopDate = Date()
+                isColdStart = false
+                if isHornPressed || turnSignal != .off {
+                    renderRunning = true   // 喇叭/转向灯辅助音频继续
+                } else {
+                    stopAudio()
+                }
                 stopHaptics()
                 setTorch(false)
                 timer?.invalidate()
@@ -740,12 +848,23 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         }
 
         guard isRunning else { return }
+        // 冷启动暖机：高怠速约 40 秒内平滑回落到热车怠速
+        if coldFactor > 0 {
+            coldFactor *= exp(-0.05 / 16)
+            if coldFactor < 0.03 {
+                coldFactor = 0
+                isColdStart = false
+                warmupProgress = 1
+            } else if initialColdFactor > 0 {
+                warmupProgress = min(1, max(0, 1 - coldFactor / initialColdFactor))
+            }
+        }
         fuseMotion(dt: 0.05)
         if mode == .gps { updateFromGPS() } else { updateFromManual() }
         if effectiveReverse {
             // 倒车：低速声浪封顶 + 哔哔提示音（渲染层）
             throttle = min(throttle, 0.25)
-            let cap = vehicle.idleRPM + (vehicle.redlineRPM - vehicle.idleRPM) * 0.18
+            let cap = effectiveIdleRPM + (vehicle.redlineRPM - effectiveIdleRPM) * 0.18
             if rpm > cap { rpm += (cap - rpm) * 0.4 }
         }
 
@@ -788,7 +907,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         throttle += (targetThrottle - throttle) * 0.25
         if renderCrackle > 0 { renderCrackle = max(0, renderCrackle - 0.04) }
 
-        let idle = vehicle.idleRPM
+        let idle = effectiveIdleRPM
         let redline = vehicle.redlineRPM
         var targetRPM: Double
         if shiftEffectEnabled && !effectiveReverse {
@@ -815,7 +934,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             if manualThrottle <= 0 { throttleHoldDecay = false }
         }
         throttle += (manualThrottle - throttle) * 0.3
-        let idle = vehicle.idleRPM
+        let idle = effectiveIdleRPM
         let redline = vehicle.redlineRPM
         let targetRPM = idle + throttle * (redline - idle)
         if shiftEffectEnabled {
@@ -855,6 +974,12 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         renderOverspeed = isOverspeed && isRunning
         renderLean = min(1, max(-1, leanDegrees / 40))   // 40 度压满
         renderGrade = min(1, max(-1, gradePercent / 12))
+        renderHorn = isHornPressed
+        renderTurnSignal = turnSignal
+        renderExhaustValveOpen = exhaustValveOpen
+        renderColdFactor = coldFactor
+        renderIdleRPM = effectiveIdleRPM
+        if isHornPressed || turnSignal != .off { renderRunning = true }
     }
 
     // MARK: - 音频合成
@@ -874,8 +999,16 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             let overspeed = self.renderOverspeed
             let lean = self.renderLean
             let gradeLoad = self.renderGrade
+            let horn = self.renderHorn
+            let turnSignal = self.renderTurnSignal
+            let cold = self.renderColdFactor
+            let idleNow = self.renderIdleRPM
+            // 排气阀门平滑开合，避免开关瞬间咔哒/音色跳变
+            self.exhaustValveSmooth += ((self.renderExhaustValveOpen ? 1.0 : 0.0) - self.exhaustValveSmooth) * 0.06
+            let valve = self.exhaustValveSmooth
+            let engineSoundOn = rpmNow > 30   // 未点火按喇叭/转向灯时只响辅助音，不带引擎低音
 
-            guard self.renderRunning && (rpmNow > 30 || reverse || overspeed) else {
+            guard self.renderRunning && (rpmNow > 30 || reverse || overspeed || horn || turnSignal != .off) else {
                 for buffer in abl {
                     if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) }
                 }
@@ -884,7 +1017,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
 
             // 1.7 物理声学模型：点火脉冲串激励排气管共振峰 + 进气噪声 + 机械噪声。
             // 压弯时声浪更亮更炸，上坡负荷更沉
-            let sharpness = min(1, max(0, (rpmNow - veh.idleRPM) / max(1, veh.redlineRPM - veh.idleRPM) + abs(lean) * 0.25))
+            let sharpness = min(1, max(0, (rpmNow - idleNow) / max(1, veh.redlineRPM - idleNow) + abs(lean) * 0.25))
             // 1.7.1 低速噪声门：4~5 码时转速只比怠速高一点，机械高通嘶声/进气噪声/
             // 气流底噪若不衰减会盖过排气低频，听起来滋滋响。按车速+转速双路平滑开门：
             // 3 码以下/怠速近乎关死，12 码或转速比 0.32 以上全开；手动轰油门靠转速路开门。
@@ -907,7 +1040,9 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             }
             // 消音器低通：收油闷、全油门通透
             // 低速消音器更闷（真车低速排气本就闷），压掉共振峰高频滋滋成分
-            let mufflerCutoff = min(6000, max(400, veh.mufflerBaseHz * (0.5 + thr * 1.8 + sharpness) * (0.6 + 0.4 * noiseGate)))
+            // 排气阀门：开=截止频率抬高更通透炸裂，关=压低更闷；冷启动排气更生硬粗糙
+            let mufflerCutoff = min(7000, max(280, veh.mufflerBaseHz * (0.5 + thr * 1.8 + sharpness)
+                * (0.6 + 0.4 * noiseGate) * (0.42 + 0.95 * valve) * (1 + 0.22 * cold)))
             let mufflerA = 1 - exp(-2 * Double.pi * mufflerCutoff / sampleRate)
             // 排气脉冲衰减：油门越深缸压越高，脉冲越尖锐
             let pulseTau = veh.pulseTauMs / 1000 * (1.3 - 0.6 * thr)
@@ -923,6 +1058,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             let loadGain = 0.35 + 0.65 * thr
             // 主声浪略让位，给拉满的低音留动态余量，防爆音
             let amp = 0.85 * vol * loadGain * (1 + 0.3 * abs(lean) + 0.2 * max(0, gradeLoad)) * 0.85
+                * (0.74 + 0.40 * valve) * (1 + 0.08 * cold) * (engineSoundOn ? 1 : 0)
 
             let baseFreq = rpmNow / 60.0 * veh.firingK
 
@@ -945,8 +1081,9 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             }
             let subFreq = 20 + 40 * (1 - exp(-max(0, baseFreq) / 80))
             // 怠速就有沉底轰鸣，油门越深低音越猛；倒车收一点
-            var bassTargetGain = 0.62 * bassWeight * (0.55 + 0.85 * thr) * vol
+            var bassTargetGain = 0.62 * bassWeight * (0.55 + 0.85 * thr) * vol * (0.68 + 0.48 * valve)
             if reverse { bassTargetGain *= 0.65 }
+            if !engineSoundOn { bassTargetGain = 0 }
             // 涡轮哨频率：随转速和油门升
             let turboFreq = 1200 + sharpness * 2600 + thr * 600
 
@@ -1028,7 +1165,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 sampleL += flowNoise
                 sampleR += flowNoise
                 var sample = (sampleL + sampleR) / 2
-                if veh == .turbo4 || veh == .hellcat {
+                if engineSoundOn && (veh == .turbo4 || veh == .hellcat) {
                     // 涡轮哨声 / 地狱猫机械增压啸叫（更高更尖，随油门涨）
                     let whineFreq = veh == .hellcat ? 900 + sharpness * 3400 + thr * 900 : turboFreq
                     let whineGain = veh == .hellcat ? 0.14 : 0.10
@@ -1036,7 +1173,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     self.phase2 += 2 * .pi * whineFreq / sampleRate
                     if self.phase2 > 2 * .pi * 1000 { self.phase2.formTruncatingRemainder(dividingBy: 2 * .pi) }
                 }
-                if veh == .ducati && thr < 0.35 {
+                if engineSoundOn && veh == .ducati && thr < 0.35 {
                     // 干式离合哒哒声：怠速/低油门时随机敲击
                     if Double.random(in: 0...1) < 0.0025 { self.cracklePhase = 0 }
                     if self.cracklePhase < 40 {
@@ -1045,8 +1182,9 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     self.cracklePhase += 1
                 }
                 // 回火（油车）/ 泄压阀（涡轮）：随机爆裂 / 嘶嘶泄压
-                let crackleBoost = (veh == .maseratiV8 || veh == .lamboV10 || veh == .ferrariV12) ? 1.6 : 1.0
-                if crackle > 0.05 {
+                let crackleBoost = ((veh == .maseratiV8 || veh == .lamboV10 || veh == .ferrariV12) ? 1.6 : 1.0)
+                    * (0.35 + 0.9 * valve)   // 阀门关时回火也被闷住
+                if engineSoundOn && crackle > 0.05 {
                     self.cracklePhase += 1
                     if veh == .turbo4 {
                         // 泄压：高通感噪声嘶声，约 0.35 秒衰减
@@ -1078,7 +1216,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 self.rumbleState1 += 0.012 * (rumbleWhite - self.rumbleState1)
                 self.rumbleState2 += 0.012 * (self.rumbleState1 - self.rumbleState2)
                 let rumble = self.rumbleState2 * 6.0 * (0.65 + 0.8 * min(1, self.pulseEnv))
-                sample += (subOsc * exhaustPulse + rumble * 0.5) * self.bassGainSmooth
+                if engineSoundOn { sample += (subOsc * exhaustPulse + rumble * 0.5) * self.bassGainSmooth }
 
                 if reverse {
                     // 倒车哔哔：1000Hz，响 0.18s 停 0.42s，独立音量不被声浪盖住
@@ -1099,6 +1237,36 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                         let env = min(1, min(cycle - segStart, segStart + 0.12 - cycle) / 0.012)
                         sample += sin(2 * .pi * 1560 * self.overspeedBeepTime) * 0.28 * vol * env
                     }
+                }
+                // 喇叭：双音（汽车 400+500Hz，摩托单高音约 520Hz）+ 谐波，按住响松开停，
+                // 增益平滑防咔哒；独立音量，未点火也能按。
+                self.hornGainSmooth += ((horn ? 1.0 : 0.0) - self.hornGainSmooth) * 0.0018
+                if self.hornGainSmooth > 0.001 {
+                    let isBike = veh == .motorcycle || veh == .harley || veh == .kawasaki || veh == .ducati
+                    let f1 = isBike ? 520.0 : 400.0
+                    let f2 = isBike ? 660.0 : 500.0
+                    self.hornPhase1 += 2 * .pi * f1 / sampleRate
+                    self.hornPhase2 += 2 * .pi * f2 / sampleRate
+                    if self.hornPhase1 > 2 * .pi * 1000 { self.hornPhase1.formTruncatingRemainder(dividingBy: 2 * .pi) }
+                    if self.hornPhase2 > 2 * .pi * 1000 { self.hornPhase2.formTruncatingRemainder(dividingBy: 2 * .pi) }
+                    let hornTone = sin(self.hornPhase1) * 0.55 + sin(self.hornPhase2) * 0.45
+                        + sin(self.hornPhase1 * 2) * 0.16 + sin(self.hornPhase2 * 2) * 0.12
+                    sample += hornTone * 0.30 * max(vol, 0.35) * self.hornGainSmooth
+                }
+                // 转向灯继电器哒哒：约 85 次/分钟，每周期两声（接通 tick / 断开 tock，音高略不同）
+                if turnSignal != .off {
+                    self.turnSignalTime += 1 / sampleRate
+                    let cycle = self.turnSignalTime.truncatingRemainder(dividingBy: 0.706)
+                    for (start, freq) in [(0.0, 1900.0), (0.353, 1450.0)] {
+                        let dtClick = cycle - start
+                        if dtClick >= 0 && dtClick < 0.045 {
+                            let env = exp(-dtClick * 160)
+                            sample += (sin(2 * .pi * freq * dtClick) * 0.7
+                                       + Double.random(in: -1...1) * 0.3) * env * 0.20 * max(vol, 0.35)
+                        }
+                    }
+                } else {
+                    self.turnSignalTime = 0
                 }
                 self.phase += 2 * .pi * baseFreq / sampleRate
                 if self.phase > 2 * .pi * 1000 { self.phase.formTruncatingRemainder(dividingBy: 2 * .pi) }

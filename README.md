@@ -2,7 +2,7 @@
 
 # 🏎️ 声浪模拟 EngineSound
 
-![version](https://img.shields.io/badge/version-1.7.1-blue) ![iOS](https://img.shields.io/badge/iOS-17%2B-lightgrey) ![original](https://img.shields.io/badge/原创-非%20Fork-green)
+![version](https://img.shields.io/badge/version-1.8-blue) ![iOS](https://img.shields.io/badge/iOS-17%2B-lightgrey) ![license](https://img.shields.io/badge/license-MIT-green) ![original](https://img.shields.io/badge/原创-非%20Fork-green)
 
 **[English](#english) · [中文](#中文)**
 
@@ -25,12 +25,20 @@ EngineSound turns your e-bike into a sports car. GPS speed 0-35 km/h maps direct
 - **Background playback**: keeps sounding with screen locked (audio + location background modes)
 - **Bass maxed by default (1.4.1)**: every sound with a bass component gets a full 20-60Hz sub-harmonic layer plus low exhaust rumble — always on, not a separate mode; soft limiter prevents clipping, best with a Bluetooth speaker / subwoofer
 - **Hardware fusion (1.4)**: gyroscope lean-angle detection (cornering makes the sound brighter, louder and panned toward the lean), barometer altitude/grade (uphill deepens throttle), compass heading, Taptic Engine vibration that grows with RPM, optional flashlight reverse blinking
+- **Horn (1.8)**: hold-to-honk dual-tone horn (400+500Hz cars, higher single tone bikes), works even before ignition
+- **Turn signals (1.8)**: left/right/off with relay click-clack sound and blinking arrows
+- **Cold start (1.8)**: first start idles high and settles as the engine warms up (~40s); short restarts keep residual warmth
+- **Exhaust valve (1.8)**: open = loud and raw with stronger bass and crackle, closed = muffled and neighbour-friendly; setting is remembered
+- **Dark racing UI (1.8)**: dark theme, orange/red accents, glowing ignition button
 - Tachometer UI with redline, speed / gear / throttle readouts
 
 ### Install
 Download the unsigned IPA from Releases, sideload with LiveContainer / SideStore. iOS 17+. Allow location for GPS mode (location stays on-device).
 
-**Keywords**: engine sound simulator, exhaust sound, V8 sound, car sound, GPS speed, fake engine noise, e-bike sound, rev simulator, reverse beeper, lean angle, barometer grade, compass, haptic engine vibration
+### Open Source
+This project is open source under the MIT License — free for everyone to use, learn from, modify and share. Issues and pull requests are welcome. Vehicle/brand names are used descriptively only to describe sound character; this project is not affiliated with any car or motorcycle manufacturer. The IPA is unsigned and must be sideloaded.
+
+**Keywords**: engine sound simulator, exhaust sound, V8 sound, car sound, GPS speed, fake engine noise, e-bike sound, rev simulator, reverse beeper, car horn, turn signal, cold start, exhaust valve, lean angle, barometer grade, compass, haptic engine vibration
 
 ---
 
@@ -51,6 +59,11 @@ Download the unsigned IPA from Releases, sideload with LiveContainer / SideStore
 - **后台播放**：锁屏也能响（音频+定位后台模式）
 - **低音拉满（1.4.1）**：所有含低音成分的声浪默认全开 20~60Hz 次谐波层 + 排气低频轰鸣，不是单独模式、无开关；防爆音软限幅，接蓝牙音响/低音炮最震
 - **硬件配合（1.4）**：陀螺仪测压弯倾斜（倾得越狠声浪越炸、声像往倾斜方向偏）、气压计测海拔算坡度（上坡油门自动加深）、指南针朝向、震动马达模拟引擎震动（转速越高震越强）、闪光灯倒车闪烁（可选默认关）
+- **喇叭（1.8）**：按住响、松开停，双音喇叭（汽车 400+500Hz，摩托高音），未点火也能按
+- **转向灯（1.8）**：左转/右转/关闭，继电器哒哒声 + 箭头闪烁
+- **冷启动高怠速（1.8）**：冷车点火怠速明显更高，约 40 秒暖机后回落；短时间重启保留余温，不会每次都高怠速
+- **排气阀门（1.8）**：开=通透炸裂、低音更猛、回火更响；关=闷声低调不扰民；设置会记住
+- **深色赛车风 UI（1.8）**：深色主题、橙红点缀、点火按钮发光
 - 转速表界面（红线区）、车速/挡位/油门读数
 
 ### 使用方法
@@ -59,9 +72,13 @@ Releases 下载未签名 IPA，LiveContainer / SideStore 侧载。iOS 17+。GPS 
 ### 构建
 XcodeGen 生成工程，GitHub Actions 自动打包未签名 IPA 并发布到 Releases。
 
+### 开源说明
+本项目以 MIT 许可证开源公开，大家都可以免费使用、学习、修改和分享，欢迎提 Issue 和 Pull Request。车型/品牌名称仅用于描述声浪特征，与各汽车/摩托车厂商无关。IPA 为未签名包，需要侧载安装。
+
 ### 版本记录
 | 版本 | 内容 |
 |---|---|
+| 1.8 | 喇叭按钮（按住响、未点火也能按）；转向灯左/右/关（继电器哒哒声+箭头闪烁）；冷启动高怠速（约 40 秒暖机回落，短重启保留余温）；排气阀门开关（开=炸、关=闷，记住设置）；深色赛车风 UI；MIT 开源说明 |
 | 1.7.1 | 修复低速 4~5 码滋滋声：机械高通嘶声/进气噪声/气流底噪加低速噪声门（3 码以下近乎关死、12 码全开），点火脉冲激励平滑去咔哒混叠，低速消音器更闷 |
 | 1.7 | 仿真度大升级：谐波正弦叠加改为物理模型——真实点火间隔脉冲串 + 排气管共振峰滤波 + 进气噪声 + 机械噪声 + 消音器低通随油门开合 + 怠速抖动/各缸不均衡 + 左右缸组交替立体声 |
 | 1.6 | 车型扩充到十二种：新增兰博基尼 V10/玛莎拉蒂 V8/法拉利 V12/保时捷水平六缸/道奇地狱猫机械增压/哈雷 V 双缸/川崎四缸/杜卡迪 L 双缸，每种合成参数区分（增压啸叫/不均匀点火/干式离合哒哒/回火加成）；车型卡片改三列 |
