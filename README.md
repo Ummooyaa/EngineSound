@@ -2,7 +2,7 @@
 
 # 🏎️ 声浪模拟 EngineSound
 
-![version](https://img.shields.io/badge/version-1.6-blue) ![iOS](https://img.shields.io/badge/iOS-17%2B-lightgrey) ![original](https://img.shields.io/badge/原创-非%20Fork-green)
+![version](https://img.shields.io/badge/version-1.7-blue) ![iOS](https://img.shields.io/badge/iOS-17%2B-lightgrey) ![original](https://img.shields.io/badge/原创-非%20Fork-green)
 
 **[English](#english) · [中文](#中文)**
 
@@ -21,7 +21,7 @@ EngineSound turns your e-bike into a sports car. GPS speed 0-35 km/h maps direct
 - **Manual throttle mode**: rev it at home with a slider or hold the big throttle button (release to fall back to idle), no GPS needed
 - **Custom overspeed alert** (off by default): set your own limit in km/h; double-beep + red flashing gauge when over, stops when you slow down; setting is remembered
 - **Ignition & shutdown**: starter-motor crank, flare on start, rev decay on stop
-- **Real-time synthesis**: AVAudioEngine, harmonic V8 model + exhaust noise + overrun crackle, no audio files
+- **Real-time synthesis (1.7 physical model)**: firing pulse train with each car's real firing intervals (Harley 315/405, Ducati 270/450, cross-plane V8 burble, Lambo V10 90/54) exciting exhaust-pipe resonance formants, plus intake noise, mechanical/valve noise, muffler lowpass that opens with throttle, idle lope and per-cylinder imbalance — no audio files
 - **Background playback**: keeps sounding with screen locked (audio + location background modes)
 - **Bass maxed by default (1.4.1)**: every sound with a bass component gets a full 20-60Hz sub-harmonic layer plus low exhaust rumble — always on, not a separate mode; soft limiter prevents clipping, best with a Bluetooth speaker / subwoofer
 - **Hardware fusion (1.4)**: gyroscope lean-angle detection (cornering makes the sound brighter, louder and panned toward the lean), barometer altitude/grade (uphill deepens throttle), compass heading, Taptic Engine vibration that grows with RPM, optional flashlight reverse blinking
@@ -47,7 +47,7 @@ Download the unsigned IPA from Releases, sideload with LiveContainer / SideStore
 - **手动油门模式**：在家拖滑杆或长按大油门按钮轰油门（松开回落怠速），无需 GPS
 - **自定义超速提醒**（默认关）：自己定多少码算超速，超了双哔提醒 + 界面红闪，降下来自动停，设置会记住
 - **点火/熄火**：启动马达打火声、点火后转速冲高、熄火转速衰减
-- **实时合成**：AVAudioEngine 谐波 V8 模型 + 排气噪声 + 回火，无音频文件
+- **实时合成（1.7 物理模型）**：按各车型真实点火间隔（哈雷 315/405、杜卡迪 270/450、十字曲轴 V8 burble、兰博 V10 90/54）生成点火脉冲串，激励排气管共振峰，叠加进气噪声、机械/气门噪声，消音器低通随油门开合，带怠速抖动和各缸不均衡——不再是谐波正弦叠加，无音频文件
 - **后台播放**：锁屏也能响（音频+定位后台模式）
 - **低音拉满（1.4.1）**：所有含低音成分的声浪默认全开 20~60Hz 次谐波层 + 排气低频轰鸣，不是单独模式、无开关；防爆音软限幅，接蓝牙音响/低音炮最震
 - **硬件配合（1.4）**：陀螺仪测压弯倾斜（倾得越狠声浪越炸、声像往倾斜方向偏）、气压计测海拔算坡度（上坡油门自动加深）、指南针朝向、震动马达模拟引擎震动（转速越高震越强）、闪光灯倒车闪烁（可选默认关）
@@ -62,6 +62,7 @@ XcodeGen 生成工程，GitHub Actions 自动打包未签名 IPA 并发布到 Re
 ### 版本记录
 | 版本 | 内容 |
 |---|---|
+| 1.7 | 仿真度大升级：谐波正弦叠加改为物理模型——真实点火间隔脉冲串 + 排气管共振峰滤波 + 进气噪声 + 机械噪声 + 消音器低通随油门开合 + 怠速抖动/各缸不均衡 + 左右缸组交替立体声 |
 | 1.6 | 车型扩充到十二种：新增兰博基尼 V10/玛莎拉蒂 V8/法拉利 V12/保时捷水平六缸/道奇地狱猫机械增压/哈雷 V 双缸/川崎四缸/杜卡迪 L 双缸，每种合成参数区分（增压啸叫/不均匀点火/干式离合哒哒/回火加成）；车型卡片改三列 |
 | 1.5.1 | 删除电车低速提示音，保留四种车型（V8/V12/摩托/涡轮四缸） |
 | 1.5 | 精简车型：删除螺旋桨飞机/喷气飞机/坦克/拖拉机/三轮车，保留五种；时速映射改 0~35 码拉满 |

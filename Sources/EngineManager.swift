@@ -108,6 +108,113 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .ducati: return 1.0
         }
     }
+
+    // MARK: 1.7 物理声学模型参数
+    /// 点火间隔（曲轴角度，一个四冲程循环 720° 内各缸点火的间隔，合计 720）。
+    /// 不均匀间隔是真车声浪的灵魂：哈雷 315/405 的「土豆土豆」、杜卡迪 270/450 的脉冲、
+    /// 十字曲轴 V8 的 burble、兰博 V10 的 90/54 撕裂感都来自这里，而不是谐波表。
+    var firingIntervals: [Double] {
+        switch self {
+        case .v8: return [135, 45, 135, 45, 135, 45, 135, 45]        // 十字曲轴 V8，两侧排气不均匀
+        case .v12: return Array(repeating: 60, count: 12)             // V12 均匀点火，丝滑
+        case .motorcycle: return [270, 180, 90, 180]                  // 十字曲轴仿赛（R1 式）
+        case .turbo4: return Array(repeating: 180, count: 4)
+        case .lamboV10: return [90, 54, 90, 54, 90, 54, 90, 54, 90, 54] // V10 不均匀点火
+        case .maseratiV8: return Array(repeating: 90, count: 8)       // 平面曲轴 V8，均匀高亢
+        case .ferrariV12: return Array(repeating: 60, count: 12)
+        case .porscheFlat6: return Array(repeating: 120, count: 6)
+        case .hellcat: return [112.5, 67.5, 112.5, 67.5, 112.5, 67.5, 112.5, 67.5]
+        case .harley: return [315, 405]                               // 45° V 双缸
+        case .kawasaki: return Array(repeating: 180, count: 4)        // 直列四缸均匀尖叫
+        case .ducati: return [270, 450]                               // 90° L 双缸
+        }
+    }
+    /// 排气管共振峰（频率 Hz, Q 值, 增益）：排气管长度决定的固定共振，
+    /// 转速升高时基频穿过这些共振峰，音色随之变化——这是真车听感的关键。
+    var exhaustResonances: [(Double, Double, Double)] {
+        switch self {
+        case .v8: return [(48, 6, 1.0), (96, 5, 0.8), (190, 4, 0.5), (380, 3, 0.3)]
+        case .v12: return [(90, 6, 1.0), (180, 5, 0.8), (360, 4, 0.5), (720, 3, 0.3)]
+        case .motorcycle: return [(120, 6, 1.0), (240, 5, 0.8), (480, 4, 0.5), (960, 3, 0.3)]
+        case .turbo4: return [(70, 6, 1.0), (140, 5, 0.8), (280, 4, 0.5), (560, 3, 0.3)]
+        case .lamboV10: return [(100, 6, 1.0), (200, 5, 0.8), (400, 4, 0.5), (800, 3, 0.3)]
+        case .maseratiV8: return [(55, 6, 1.0), (110, 5, 0.8), (220, 4, 0.5), (440, 3, 0.3)]
+        case .ferrariV12: return [(95, 6, 1.0), (190, 5, 0.8), (380, 4, 0.5), (760, 3, 0.3)]
+        case .porscheFlat6: return [(80, 6, 1.0), (160, 5, 0.8), (320, 4, 0.5), (640, 3, 0.3)]
+        case .hellcat: return [(45, 6, 1.0), (90, 5, 0.8), (180, 4, 0.5), (360, 3, 0.3)]
+        case .harley: return [(50, 6, 1.0), (100, 5, 0.8), (200, 4, 0.5), (400, 3, 0.3)]
+        case .kawasaki: return [(130, 6, 1.0), (260, 5, 0.8), (520, 4, 0.5), (1040, 3, 0.3)]
+        case .ducati: return [(65, 6, 1.0), (130, 5, 0.8), (260, 4, 0.5), (520, 3, 0.3)]
+        }
+    }
+    /// 消音器低通基频：涡轮车最闷，摩托/超跑最通透
+    var mufflerBaseHz: Double {
+        switch self {
+        case .v8: return 900
+        case .v12: return 1400
+        case .motorcycle: return 1800
+        case .turbo4: return 700
+        case .lamboV10: return 1600
+        case .maseratiV8: return 1000
+        case .ferrariV12: return 1500
+        case .porscheFlat6: return 1100
+        case .hellcat: return 850
+        case .harley: return 800
+        case .kawasaki: return 1900
+        case .ducati: return 1200
+        }
+    }
+    /// 进气噪声强度（油门开度决定，节气门全开时最明显）
+    var intakeAmount: Double {
+        switch self {
+        case .v8, .hellcat: return 0.5
+        case .v12, .porscheFlat6: return 0.7
+        case .motorcycle, .ferrariV12: return 0.8
+        case .turbo4, .maseratiV8, .ducati: return 0.6
+        case .lamboV10, .kawasaki: return 0.9
+        case .harley: return 0.4
+        }
+    }
+    /// 机械噪声强度（气门/链条/风扇，杜卡迪和保时捷最明显）
+    var mechAmount: Double {
+        switch self {
+        case .v8, .maseratiV8: return 0.3
+        case .v12: return 0.2
+        case .motorcycle, .harley: return 0.5
+        case .turbo4: return 0.3
+        case .lamboV10: return 0.25
+        case .ferrariV12: return 0.15
+        case .porscheFlat6: return 0.6
+        case .hellcat: return 0.35
+        case .kawasaki: return 0.45
+        case .ducati: return 0.8
+        }
+    }
+    /// 排气脉冲宽度（毫秒）：大排量低转脉冲宽厚，高转小排量脉冲尖锐
+    var pulseTauMs: Double {
+        switch self {
+        case .v8: return 3.2
+        case .v12: return 2.2
+        case .motorcycle: return 1.8
+        case .turbo4: return 2.6
+        case .lamboV10: return 2.0
+        case .maseratiV8: return 2.8
+        case .ferrariV12: return 1.9
+        case .porscheFlat6: return 2.4
+        case .hellcat: return 3.4
+        case .harley: return 4.0
+        case .kawasaki: return 1.6
+        case .ducati: return 2.8
+        }
+    }
+    /// 输出增益平衡（脉冲密的车型单脉冲能量小，补回来）
+    var outputGain: Double {
+        switch self {
+        case .v12, .ferrariV12, .lamboV10, .kawasaki: return 1.4
+        case .harley, .ducati: return 0.8
+        default: return 1.0
+        }
+    }
 }
 
 /// 声浪模拟核心：电瓶车没有换挡，GPS 时速 0~35km/h 直接映射转速/声浪强度。
@@ -210,6 +317,28 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var rumbleState2: Double = 0
     private var dcPrevIn: Double = 0
     private var dcPrevOut: Double = 0
+    private var dcPrevInR: Double = 0
+    private var dcPrevOutR: Double = 0
+    // 1.7 物理模型状态：曲轴转角 / 点火脉冲 / 排气共振器（左右声道微失谐）
+    private var crankDeg: Double = 0
+    private var firingIndex: Int = 0
+    private var nextFiringDeg: Double = 90
+    private var pulseEnv: Double = 0
+    private var prevPulseEnv: Double = 0
+    private var bankPan: Double = 0          // 左右缸组交替，声像微摆
+    private var resY1: [Double] = [0, 0, 0, 0]
+    private var resY2: [Double] = [0, 0, 0, 0]
+    private var resY1R: [Double] = [0, 0, 0, 0]
+    private var resY2R: [Double] = [0, 0, 0, 0]
+    private var mufflerLP1: Double = 0
+    private var mufflerLP2: Double = 0
+    private var mufflerLP1R: Double = 0
+    private var mufflerLP2R: Double = 0
+    private var intakeY1: Double = 0
+    private var intakeY2: Double = 0
+    private var mechLP: Double = 0
+    private var tickEnv: Double = 0
+    private var idlePhase: Double = 0
 
     override init() {
         super.init()
@@ -751,80 +880,39 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 return noErr
             }
 
-            // 谐波表按车型
+            // 1.7 物理声学模型：点火脉冲串激励排气管共振峰 + 进气噪声 + 机械噪声。
             // 压弯时声浪更亮更炸，上坡负荷更沉
             let sharpness = min(1, max(0, (rpmNow - veh.idleRPM) / max(1, veh.redlineRPM - veh.idleRPM) + abs(lean) * 0.25))
-            let harmonics: [(Double, Double)]
-            let noiseAmount: Double
-            switch veh {
-            case .v8:
-                harmonics = [(0.5, 0.55), (1, 1), (2, 0.65), (3, 0.35 + 0.25 * sharpness),
-                             (4, 0.22 + 0.3 * sharpness), (6, 0.1 + 0.22 * sharpness), (8, 0.05 + 0.15 * sharpness)]
-                noiseAmount = 0.15 + 0.55 * thr
-            case .v12:
-                // 更平滑密集，次谐波少，高阶多 -> 尖叫
-                harmonics = [(1, 0.8), (2, 0.7), (3, 0.55), (4, 0.45 + 0.3 * sharpness),
-                             (5, 0.3 + 0.3 * sharpness), (6, 0.22 + 0.28 * sharpness),
-                             (8, 0.12 + 0.25 * sharpness), (10, 0.06 + 0.18 * sharpness)]
-                noiseAmount = 0.08 + 0.35 * thr
-            case .motorcycle:
-                harmonics = [(0.5, 0.3), (1, 0.9), (2, 0.75), (3, 0.5 + 0.35 * sharpness),
-                             (4, 0.35 + 0.4 * sharpness), (6, 0.18 + 0.35 * sharpness), (8, 0.1 + 0.28 * sharpness)]
-                noiseAmount = 0.2 + 0.65 * thr
-            case .turbo4:
-                // 四缸单薄 + 涡轮哨（下方单独加）
-                harmonics = [(0.5, 0.4), (1, 0.9), (2, 0.5), (3, 0.28 + 0.2 * sharpness),
-                             (4, 0.18 + 0.22 * sharpness), (6, 0.08 + 0.14 * sharpness)]
-                noiseAmount = 0.12 + 0.45 * thr
-            case .lamboV10:
-                // 自吸 V10：中高阶谐波凶，高转撕裂
-                harmonics = [(0.5, 0.25), (1, 0.85), (2, 0.7), (3, 0.55 + 0.3 * sharpness),
-                             (4, 0.4 + 0.35 * sharpness), (5, 0.28 + 0.32 * sharpness),
-                             (7, 0.14 + 0.28 * sharpness), (9, 0.07 + 0.2 * sharpness)]
-                noiseAmount = 0.1 + 0.42 * thr
-            case .maseratiV8:
-                // 意式 V8：低中频浑厚温暖，高阶收敛，回火另加成
-                harmonics = [(0.5, 0.6), (1, 1), (2, 0.72), (3, 0.45 + 0.18 * sharpness),
-                             (4, 0.26 + 0.2 * sharpness), (6, 0.1 + 0.14 * sharpness)]
-                noiseAmount = 0.16 + 0.5 * thr
-            case .ferrariV12:
-                // 法拉利 V12：最丝滑密集，几乎无次谐波，高阶如歌剧
-                harmonics = [(1, 0.75), (2, 0.72), (3, 0.6), (4, 0.5 + 0.3 * sharpness),
-                             (5, 0.36 + 0.3 * sharpness), (6, 0.26 + 0.28 * sharpness),
-                             (8, 0.15 + 0.26 * sharpness), (10, 0.08 + 0.2 * sharpness), (12, 0.04 + 0.14 * sharpness)]
-                noiseAmount = 0.06 + 0.3 * thr
-            case .porscheFlat6:
-                // 水平对置六缸：奇次谐波突出，金属沙哑 rasp
-                harmonics = [(0.5, 0.35), (1, 0.85), (2, 0.42), (3, 0.62 + 0.3 * sharpness),
-                             (4, 0.3 + 0.24 * sharpness), (5, 0.22 + 0.24 * sharpness),
-                             (6, 0.18 + 0.26 * sharpness), (9, 0.06 + 0.16 * sharpness)]
-                noiseAmount = 0.18 + 0.55 * thr
-            case .hellcat:
-                // 地狱猫机械增压 V8：低频最厚，增压啸叫下方单独加
-                harmonics = [(0.5, 0.7), (1, 1), (2, 0.68), (3, 0.38 + 0.22 * sharpness),
-                             (4, 0.24 + 0.28 * sharpness), (6, 0.1 + 0.2 * sharpness)]
-                noiseAmount = 0.18 + 0.6 * thr
-            case .harley:
-                // 哈雷 V 双缸：低阶为主，不均匀点火脉冲下方单独塑形
-                harmonics = [(0.5, 0.65), (1, 1), (2, 0.55), (3, 0.32 + 0.15 * sharpness),
-                             (4, 0.18 + 0.16 * sharpness), (6, 0.06 + 0.1 * sharpness)]
-                noiseAmount = 0.2 + 0.5 * thr
-            case .kawasaki:
-                // 川崎直列四缸：高阶拉满，万五千转尖叫，噪声多
-                harmonics = [(0.5, 0.2), (1, 0.85), (2, 0.8), (3, 0.55 + 0.4 * sharpness),
-                             (4, 0.42 + 0.45 * sharpness), (6, 0.22 + 0.4 * sharpness),
-                             (8, 0.12 + 0.34 * sharpness), (10, 0.06 + 0.24 * sharpness)]
-                noiseAmount = 0.22 + 0.7 * thr
-            case .ducati:
-                // 杜卡迪 L 双缸：脉冲感强，干式离合哒哒声下方单独加
-                harmonics = [(0.5, 0.5), (1, 0.95), (2, 0.6), (3, 0.4 + 0.3 * sharpness),
-                             (4, 0.26 + 0.32 * sharpness), (6, 0.12 + 0.24 * sharpness), (8, 0.06 + 0.16 * sharpness)]
-                noiseAmount = 0.2 + 0.6 * thr
+            let intervals = veh.firingIntervals
+            if self.firingIndex >= intervals.count { self.firingIndex = 0 }
+            // 排气共振器系数（双极点共振器）：油门深时排气温度高，共振频率微升
+            var resCoeff: [(Double, Double, Double)] = []
+            var resCoeffR: [(Double, Double, Double)] = []
+            for (freq, q, gain) in veh.exhaustResonances {
+                let f = freq * (1 + 0.05 * thr)
+                let r = exp(-Double.pi * (f / q) / sampleRate)
+                resCoeff.append((2 * r * cos(2 * Double.pi * f / sampleRate), r * r, (1 - r) * gain))
+                let fr = f * 1.004   // 右声道微失谐，立体声宽度
+                let rr = exp(-Double.pi * (fr / q) / sampleRate)
+                resCoeffR.append((2 * rr * cos(2 * Double.pi * fr / sampleRate), rr * rr, (1 - rr) * gain))
             }
+            // 消音器低通：收油闷、全油门通透
+            let mufflerCutoff = min(6000, max(400, veh.mufflerBaseHz * (0.5 + thr * 1.8 + sharpness)))
+            let mufflerA = 1 - exp(-2 * Double.pi * mufflerCutoff / sampleRate)
+            // 排气脉冲衰减：油门越深缸压越高，脉冲越尖锐
+            let pulseTau = veh.pulseTauMs / 1000 * (1.3 - 0.6 * thr)
+            let pulseDecay = exp(-1 / (sampleRate * pulseTau))
+            let firingRate = rpmNow / 60 * Double(intervals.count) / 2
+            let pulseNorm = 0.25 * veh.outputGain / sqrt(max(0.5, firingRate / 50))
+            // 进气共振（约 650Hz 节气门/空滤共振）
+            let intakeR = exp(-Double.pi * (650 / 1.2) / sampleRate)
+            let intakeC1 = 2 * intakeR * cos(2 * Double.pi * 650 / sampleRate)
+            let intakeC2 = intakeR * intakeR
+            let intakeG = (1 - intakeR) * 2.2
 
             let loadGain = 0.35 + 0.65 * thr
             // 主声浪略让位，给拉满的低音留动态余量，防爆音
-            let amp = 0.5 * vol * loadGain * (1 + 0.3 * abs(lean) + 0.2 * max(0, gradeLoad)) * 0.85
+            let amp = 0.85 * vol * loadGain * (1 + 0.3 * abs(lean) + 0.2 * max(0, gradeLoad)) * 0.85
 
             let baseFreq = rpmNow / 60.0 * veh.firingK
 
@@ -853,15 +941,72 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             let turboFreq = 1200 + sharpness * 2600 + thr * 600
 
             for frame in 0..<frames {
-                var sample = 0.0
-                for (mult, weight) in harmonics {
-                    sample += weight * sin(self.phase * mult)
+                // 怠速转速微抖（各缸不均衡），油门深了消失
+                self.idlePhase += 2 * Double.pi * 7 / sampleRate
+                let idleWobble = 1 + (1 - thr) * 0.012 * sin(self.idlePhase)
+                // 曲轴转动，到点火角就触发一次排气脉冲（按车型真实点火间隔）
+                self.crankDeg += rpmNow * idleWobble / 60 * 360 / sampleRate
+                if self.crankDeg >= self.nextFiringDeg {
+                    self.crankDeg -= self.nextFiringDeg
+                    self.firingIndex = (self.firingIndex + 1) % intervals.count
+                    self.nextFiringDeg = intervals[self.firingIndex]
+                    // 每缸强度微差，怠速时更明显（老车怠速抖的来源）
+                    let imbalance = 1 - (1 - thr) * 0.18
+                    self.pulseEnv = imbalance + Double.random(in: 0...(1 - imbalance) * 2)
+                    self.bankPan = -self.bankPan == 0 ? 0.15 : -self.bankPan
+                    self.tickEnv = 1   // 气门机械敲击
                 }
-                sample /= 2.6
+                // 排气脉冲激励：衰减脉冲 + 微分边沿（油门深边沿越陡越炸）
+                let excitation = self.pulseEnv + (self.pulseEnv - self.prevPulseEnv) * (0.5 + thr)
+                self.prevPulseEnv = self.pulseEnv
+                self.pulseEnv *= pulseDecay
+                // 排气管共振峰并联（左右声道微失谐 + 缸组交替声像）
+                var exhaustL = 0.0
+                var exhaustR = 0.0
+                for j in 0..<4 {
+                    let (c1, c2, g) = resCoeff[j]
+                    let y = excitation * g * (1 - self.bankPan) + c1 * self.resY1[j] - c2 * self.resY2[j]
+                    self.resY2[j] = self.resY1[j]
+                    self.resY1[j] = y
+                    exhaustL += y
+                    let (c1r, c2r, gr) = resCoeffR[j]
+                    let yr = excitation * gr * (1 + self.bankPan) + c1r * self.resY1R[j] - c2r * self.resY2R[j]
+                    self.resY2R[j] = self.resY1R[j]
+                    self.resY1R[j] = yr
+                    exhaustR += yr
+                }
+                exhaustL *= pulseNorm
+                exhaustR *= pulseNorm
+                // 消音器双级低通
+                self.mufflerLP1 += mufflerA * (exhaustL - self.mufflerLP1)
+                self.mufflerLP2 += mufflerA * (self.mufflerLP1 - self.mufflerLP2)
+                self.mufflerLP1R += mufflerA * (exhaustR - self.mufflerLP1R)
+                self.mufflerLP2R += mufflerA * (self.mufflerLP1R - self.mufflerLP2R)
+                var sampleL = self.mufflerLP2
+                var sampleR = self.mufflerLP2R
+
                 let white = Double.random(in: -1...1)
+                // 进气噪声：节气门开度决定，被点火脉冲调制成「吸气」起伏
+                let intakeY = white * intakeG + intakeC1 * self.intakeY1 - intakeC2 * self.intakeY2
+                self.intakeY2 = self.intakeY1
+                self.intakeY1 = intakeY
+                let intake = intakeY * veh.intakeAmount * pow(thr, 1.5) * (0.55 + 0.45 * min(1, self.pulseEnv)) * 0.5
+                sampleL += intake
+                sampleR += intake
+                // 机械噪声：高通嘶声随转速涨 + 气门敲击
+                self.mechLP += 0.08 * (white - self.mechLP)
+                let mech = ((white - self.mechLP) * (0.15 + 0.5 * sharpness) + self.tickEnv * white * 0.6)
+                    * veh.mechAmount * 0.10 * (0.3 + 0.7 * sharpness)
+                self.tickEnv *= 0.92
+                sampleL += mech
+                sampleR += mech
+                // 排气气流噪声（旧 noiseState 保留作气流底噪）
                 let cutoff = 0.04 + 0.25 * thr + 0.15 * sharpness
                 self.noiseState += cutoff * (white - self.noiseState)
-                sample += self.noiseState * noiseAmount
+                let flowNoise = self.noiseState * (0.05 + 0.18 * thr)
+                sampleL += flowNoise
+                sampleR += flowNoise
+                var sample = (sampleL + sampleR) / 2
                 if veh == .turbo4 || veh == .hellcat {
                     // 涡轮哨声 / 地狱猫机械增压啸叫（更高更尖，随油门涨）
                     let whineFreq = veh == .hellcat ? 900 + sharpness * 3400 + thr * 900 : turboFreq
@@ -869,12 +1014,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     sample += sin(self.phase2) * whineGain * thr * (0.4 + sharpness)
                     self.phase2 += 2 * .pi * whineFreq / sampleRate
                     if self.phase2 > 2 * .pi * 1000 { self.phase2.formTruncatingRemainder(dividingBy: 2 * .pi) }
-                }
-                if veh == .harley {
-                    // 不均匀点火「土豆土豆」：两爆紧挨、长间隔，低转最明显
-                    let frac = (self.phase / (2 * .pi)).truncatingRemainder(dividingBy: 1)
-                    let pulse = max(exp(-pow((frac - 0.08) * 6, 2)), 0.85 * exp(-pow((frac - 0.3) * 6, 2)))
-                    sample *= (0.35 + 0.65 * pulse) * (1 - 0.45 * sharpness) + 0.45 * sharpness
                 }
                 if veh == .ducati && thr < 0.35 {
                     // 干式离合哒哒声：怠速/低油门时随机敲击
@@ -899,7 +1038,11 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                         }
                     }
                 }
-                sample = tanh(sample * amp * 1.6)
+                // 左右声道各自软限幅，保留立体声差异（sample 里混入的哨声/回火为单声道成分）
+                let monoExtra = sample - (sampleL + sampleR) / 2
+                sampleL = tanh((sampleL + monoExtra) * amp * 1.6)
+                sampleR = tanh((sampleR + monoExtra) * amp * 1.6)
+                sample = (sampleL + sampleR) / 2
 
                 // 次谐波低频层（20~60Hz）+ 排气低频轰鸣：频率/增益平滑跟随，防咔哒声
                 self.subFreqSmooth += (subFreq - self.subFreqSmooth) * 0.001
@@ -908,12 +1051,12 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 if self.subPhase > 2 * .pi * 1000 { self.subPhase.formTruncatingRemainder(dividingBy: 2 * .pi) }
                 // 基波沉底 + 二/三次谐波让小音响也听得见低音轮廓；爆燃脉冲调制出排气一顿一顿的轰鸣感
                 let subOsc = (sin(self.subPhase) + 0.38 * sin(self.subPhase * 2) + 0.14 * sin(self.subPhase * 3)) / 1.15
-                let exhaustPulse = 0.82 + 0.18 * sin(self.phase)
+                let exhaustPulse = 0.82 + 0.35 * min(1, self.pulseEnv)
                 // 双级低通噪声 = 排气低频轰鸣（约 70Hz 以下），随爆燃脉冲起伏
                 let rumbleWhite = Double.random(in: -1...1)
                 self.rumbleState1 += 0.012 * (rumbleWhite - self.rumbleState1)
                 self.rumbleState2 += 0.012 * (self.rumbleState1 - self.rumbleState2)
-                let rumble = self.rumbleState2 * 6.0 * (0.65 + 0.55 * max(0, sin(self.phase)))
+                let rumble = self.rumbleState2 * 6.0 * (0.65 + 0.8 * min(1, self.pulseEnv))
                 sample += (subOsc * exhaustPulse + rumble * 0.5) * self.bassGainSmooth
 
                 if reverse {
@@ -939,10 +1082,17 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 self.phase += 2 * .pi * baseFreq / sampleRate
                 if self.phase > 2 * .pi * 1000 { self.phase.formTruncatingRemainder(dividingBy: 2 * .pi) }
 
+                // 低音/哔声为单声道成分，叠回左右声道保留排气立体声差异
+                let monoAdd = sample - (sampleL + sampleR) / 2
+                let outL = sampleL + monoAdd
+                let outR = sampleR + monoAdd
                 // 直流阻断（约 7Hz 高通）：清掉低频轰鸣的直流漂移，不吃 20Hz 低音
-                let dcOut = sample - self.dcPrevIn + 0.999 * self.dcPrevOut
-                self.dcPrevIn = sample
-                self.dcPrevOut = dcOut
+                let dcOutL = outL - self.dcPrevIn + 0.999 * self.dcPrevOut
+                self.dcPrevIn = outL
+                self.dcPrevOut = dcOutL
+                let dcOutR = outR - self.dcPrevInR + 0.999 * self.dcPrevOutR
+                self.dcPrevInR = outR
+                self.dcPrevOutR = dcOutR
 
                 // 压弯声像偏移：往哪边倾，声音往哪边偏
                 // 防爆音软限幅：每声道天花板 0.96，低音拉满 + 哔声叠加也不破音、不削波
@@ -950,6 +1100,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     if let data = buffer.mData {
                         let ptr = data.assumingMemoryBound(to: Float.self)
                         let pan = idx == 0 ? 1 - 0.3 * lean : 1 + 0.3 * lean
+                        let dcOut = idx == 0 ? dcOutL : dcOutR
                         ptr[frame] = Float(0.96 * tanh(dcOut * pan / 0.96))
                     }
                 }
