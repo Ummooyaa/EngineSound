@@ -8,8 +8,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    MARKETING_VERSION: "1.8"
-    CURRENT_PROJECT_VERSION: "13"
+    MARKETING_VERSION: "1.8.1"
+    CURRENT_PROJECT_VERSION: "14"
 
 targets:
   EngineSound:

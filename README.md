@@ -2,7 +2,7 @@
 
 # 🏎️ 声浪模拟 EngineSound
 
-![version](https://img.shields.io/badge/version-1.8-blue) ![iOS](https://img.shields.io/badge/iOS-17%2B-lightgrey) ![license](https://img.shields.io/badge/license-MIT-green) ![original](https://img.shields.io/badge/原创-非%20Fork-green)
+![version](https://img.shields.io/badge/version-1.8.1-blue) ![iOS](https://img.shields.io/badge/iOS-17%2B-lightgrey) ![license](https://img.shields.io/badge/license-MIT-green) ![original](https://img.shields.io/badge/原创-非%20Fork-green)
 
 **[English](#english) · [中文](#中文)**
 
@@ -78,6 +78,7 @@ XcodeGen 生成工程，GitHub Actions 自动打包未签名 IPA 并发布到 Re
 ### 版本记录
 | 版本 | 内容 |
 |---|---|
+| 1.8.1 | 修复极速/高转变成「海洋噪声」：进气共振噪声/气流底噪/机械噪声在转速比过半后平滑退让（红线只留 12%/10%/25%），排气脉冲高转缩短宽度、归一化放宽，并新增直达脉冲层扛起高转点火基频与谐波 |
 | 1.8 | 喇叭按钮（按住响、未点火也能按）；转向灯左/右/关（继电器哒哒声+箭头闪烁）；冷启动高怠速（约 40 秒暖机回落，短重启保留余温）；排气阀门开关（开=炸、关=闷，记住设置）；深色赛车风 UI；MIT 开源说明 |
 | 1.7.1 | 修复低速 4~5 码滋滋声：机械高通嘶声/进气噪声/气流底噪加低速噪声门（3 码以下近乎关死、12 码全开），点火脉冲激励平滑去咔哒混叠，低速消音器更闷 |
 | 1.7 | 仿真度大升级：谐波正弦叠加改为物理模型——真实点火间隔脉冲串 + 排气管共振峰滤波 + 进气噪声 + 机械噪声 + 消音器低通随油门开合 + 怠速抖动/各缸不均衡 + 左右缸组交替立体声 |

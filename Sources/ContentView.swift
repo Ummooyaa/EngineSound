@@ -55,7 +55,7 @@ struct ContentView: View {
                 Image(systemName: "flag.checkered")
                     .font(.title2.bold()).foregroundStyle(Racing.accent)
                 Text("声浪模拟").font(.largeTitle.bold()).foregroundStyle(.white)
-                Text("1.8")
+                Text("1.8.1")
                     .font(.caption.bold()).foregroundStyle(.white)
                     .padding(.horizontal, 8).padding(.vertical, 3)
                     .background(LinearGradient(colors: [Racing.accent, Racing.accent2],

@@ -371,6 +371,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var mechLP: Double = 0
     private var mechSmooth: Double = 0
     private var excLP: Double = 0
+    private var pulseMeanLP: Double = 0   // 1.8.1 脉冲激励慢均值，直达脉冲层取偏差
     private var tickEnv: Double = 0
     private var idlePhase: Double = 0
     private var hornGainSmooth: Double = 0
@@ -1025,6 +1026,15 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             let rpmGateRaw = min(1, max(0, (sharpness - 0.04) / 0.28))
             let gateRaw = max(speedGateRaw, rpmGateRaw)
             let noiseGate = gateRaw * gateRaw * (3 - 2 * gateRaw)   // smoothstep 防突变
+            // 1.8.1 高转噪声退让：极速/红线时进气共振噪声（650Hz 窄带呼啸）RMS 是排气
+            // 脉冲的 5~30 倍，气流底噪也恒定不衰减，排气脉冲却因归一化+共振峰低于点火
+            // 频率而塌陷，整车只剩一片「海洋噪声」。转速比过半后噪声层平滑退让：
+            // 进气留 12%、气流留 10%、机械留 25%，把舞台还给点火脉冲（中低转不受影响）。
+            let hiRaw = min(1, max(0, (sharpness - 0.5) / 0.5))
+            let hiRpm = hiRaw * hiRaw * (3 - 2 * hiRaw)   // smoothstep 防突变
+            let intakeHiScale = 1 - 0.88 * hiRpm
+            let flowHiScale = 1 - 0.90 * hiRpm
+            let mechHiScale = 1 - 0.75 * hiRpm
             let intervals = veh.firingIntervals
             if self.firingIndex >= intervals.count { self.firingIndex = 0 }
             // 排气共振器系数（双极点共振器）：油门深时排气温度高，共振频率微升
@@ -1044,11 +1054,14 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             let mufflerCutoff = min(7000, max(280, veh.mufflerBaseHz * (0.5 + thr * 1.8 + sharpness)
                 * (0.6 + 0.4 * noiseGate) * (0.42 + 0.95 * valve) * (1 + 0.22 * cold)))
             let mufflerA = 1 - exp(-2 * Double.pi * mufflerCutoff / sampleRate)
-            // 排气脉冲衰减：油门越深缸压越高，脉冲越尖锐
-            let pulseTau = veh.pulseTauMs / 1000 * (1.3 - 0.6 * thr)
+            // 排气脉冲衰减：油门越深缸压越高，脉冲越尖锐。
+            // 1.8.1：高转再缩短脉冲宽度——红线时点火间隔只有约 1ms，脉冲太宽会糊成
+            // 近直流的恒定电平（被直流阻断吃掉），缩短后每发脉冲仍是独立的一下。
+            let pulseTau = veh.pulseTauMs / 1000 * (1.3 - 0.6 * thr) * (1 - 0.45 * sharpness)
             let pulseDecay = exp(-1 / (sampleRate * pulseTau))
             let firingRate = rpmNow / 60 * Double(intervals.count) / 2
-            let pulseNorm = 0.25 * veh.outputGain / sqrt(max(0.5, firingRate / 50))
+            // 1.8.1：归一化指数 0.5→0.32，高转脉冲不再被压得太狠（V12 红线约 +80%）
+            let pulseNorm = 0.25 * veh.outputGain / pow(max(0.5, firingRate / 50), 0.32)
             // 进气共振（约 650Hz 节气门/空滤共振）
             let intakeR = exp(-Double.pi * (650 / 1.2) / sampleRate)
             let intakeC1 = 2 * intakeR * cos(2 * Double.pi * 650 / sampleRate)
@@ -1136,6 +1149,15 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 self.mufflerLP2R += mufflerA * (self.mufflerLP1R - self.mufflerLP2R)
                 var sampleL = self.mufflerLP2
                 var sampleR = self.mufflerLP2R
+                // 1.8.1 直达脉冲层：排气共振峰是固定低频（45~1040Hz），红线时点火频率
+                // （V12 约 900Hz、川崎约 517Hz）已远超共振峰，共振器只剩恒定电平、几乎
+                // 不出声。把脉冲激励相对慢均值的偏差直达输出，增益随转速比 1.5 次方涨，
+                // 高转的点火基频+谐波（真车高转尖叫的本体）由这一层扛；低转增益近零不添咔哒。
+                self.pulseMeanLP += 0.002 * (excitation - self.pulseMeanLP)
+                let directPulse = (excitation - self.pulseMeanLP)
+                    * (0.02 + 0.34 * pow(sharpness, 1.5)) * veh.outputGain
+                sampleL += directPulse
+                sampleR += directPulse
 
                 let white = Double.random(in: -1...1)
                 // 进气噪声：节气门开度决定，被点火脉冲调制成「吸气」起伏
@@ -1143,7 +1165,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 self.intakeY2 = self.intakeY1
                 self.intakeY1 = intakeY
                 let intake = intakeY * veh.intakeAmount * pow(thr, 1.5) * (0.55 + 0.45 * min(1, self.pulseEnv)) * 0.5
-                    * (0.15 + 0.85 * noiseGate)
+                    * (0.15 + 0.85 * noiseGate) * intakeHiScale   // 1.8.1 高转退让，防海洋噪声
                 sampleL += intake
                 sampleR += intake
                 // 机械噪声：高通嘶声随转速涨 + 气门敲击。
@@ -1154,14 +1176,14 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     + self.tickEnv * white * 0.25 * (0.3 + 0.7 * noiseGate))
                     * veh.mechAmount * 0.10 * (0.3 + 0.7 * sharpness)
                 self.mechSmooth += (0.25 + 0.45 * sharpness) * (mechRaw - self.mechSmooth)
-                let mech = self.mechSmooth * (0.05 + 0.95 * noiseGate)
+                let mech = self.mechSmooth * (0.05 + 0.95 * noiseGate) * mechHiScale   // 1.8.1 高转退让
                 self.tickEnv *= 0.96
                 sampleL += mech
                 sampleR += mech
                 // 排气气流噪声（旧 noiseState 保留作气流底噪）
                 let cutoff = 0.04 + 0.25 * thr + 0.15 * sharpness
                 self.noiseState += cutoff * (white - self.noiseState)
-                let flowNoise = self.noiseState * (0.05 + 0.18 * thr) * (0.2 + 0.8 * noiseGate)
+                let flowNoise = self.noiseState * (0.05 + 0.18 * thr) * (0.2 + 0.8 * noiseGate) * flowHiScale   // 1.8.1 高转退让
                 sampleL += flowNoise
                 sampleR += flowNoise
                 var sample = (sampleL + sampleR) / 2
