@@ -17,6 +17,14 @@ enum VehicleType: String, CaseIterable, Identifiable {
     case v12 = "V12 超跑"
     case motorcycle = "摩托车"
     case turbo4 = "涡轮四缸"
+    case lamboV10 = "兰博基尼 V10"
+    case maseratiV8 = "玛莎拉蒂 V8"
+    case ferrariV12 = "法拉利 V12"
+    case porscheFlat6 = "保时捷水平六缸"
+    case hellcat = "道奇地狱猫"
+    case harley = "哈雷 V 双缸"
+    case kawasaki = "川崎四缸"
+    case ducati = "杜卡迪 L 双缸"
     var id: String { rawValue }
 
     var subtitle: String {
@@ -25,6 +33,14 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .v12: return "高转尖叫，超跑声浪"
         case .motorcycle: return "万转咆哮，仿赛摩托"
         case .turbo4: return "涡轮哨声 + 泄压阀"
+        case .lamboV10: return "自然吸气 V10，撕裂尖啸"
+        case .maseratiV8: return "意式 V8，浑厚带回火"
+        case .ferrariV12: return "V12 丝滑高亢，歌剧腔"
+        case .porscheFlat6: return "水平对置，金属沙哑"
+        case .hellcat: return "机械增压啸叫 + V8 怒吼"
+        case .harley: return "土豆土豆，不均匀点火"
+        case .kawasaki: return "直列四缸，万五千转尖叫"
+        case .ducati: return "L 双缸脉冲 + 干式离合哒哒"
         }
     }
     var icon: String {
@@ -33,6 +49,14 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .v12: return "flag.checkered"
         case .motorcycle: return "motorcycle.fill"
         case .turbo4: return "wind"
+        case .lamboV10: return "bolt.fill"
+        case .maseratiV8: return "crown.fill"
+        case .ferrariV12: return "flame.fill"
+        case .porscheFlat6: return "steeringwheel"
+        case .hellcat: return "pawprint.fill"
+        case .harley: return "star.fill"
+        case .kawasaki: return "speedometer"
+        case .ducati: return "heart.fill"
         }
     }
     var idleRPM: Double {
@@ -41,6 +65,14 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .v12: return 900
         case .motorcycle: return 1400
         case .turbo4: return 850
+        case .lamboV10: return 1000
+        case .maseratiV8: return 850
+        case .ferrariV12: return 1000
+        case .porscheFlat6: return 800
+        case .hellcat: return 750
+        case .harley: return 950
+        case .kawasaki: return 1300
+        case .ducati: return 1200
         }
     }
     var redlineRPM: Double {
@@ -49,15 +81,31 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .v12: return 9000
         case .motorcycle: return 14000
         case .turbo4: return 7000
+        case .lamboV10: return 8500
+        case .maseratiV8: return 7500
+        case .ferrariV12: return 8900
+        case .porscheFlat6: return 8500
+        case .hellcat: return 6200
+        case .harley: return 5500
+        case .kawasaki: return 15500
+        case .ducati: return 10500
         }
     }
-    /// 基频倍率：baseFreq = rpm/60 * k
+    /// 基频倍率：baseFreq = rpm/60 * k（按听感调校，缸数越多越高）
     var firingK: Double {
         switch self {
         case .v8: return 2.0
         case .v12: return 3.0
         case .motorcycle: return 2.0
         case .turbo4: return 2.0
+        case .lamboV10: return 2.5
+        case .maseratiV8: return 2.0
+        case .ferrariV12: return 3.0
+        case .porscheFlat6: return 1.5
+        case .hellcat: return 2.0
+        case .harley: return 1.0
+        case .kawasaki: return 2.0
+        case .ducati: return 1.0
         }
     }
 }
@@ -728,6 +776,50 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 harmonics = [(0.5, 0.4), (1, 0.9), (2, 0.5), (3, 0.28 + 0.2 * sharpness),
                              (4, 0.18 + 0.22 * sharpness), (6, 0.08 + 0.14 * sharpness)]
                 noiseAmount = 0.12 + 0.45 * thr
+            case .lamboV10:
+                // 自吸 V10：中高阶谐波凶，高转撕裂
+                harmonics = [(0.5, 0.25), (1, 0.85), (2, 0.7), (3, 0.55 + 0.3 * sharpness),
+                             (4, 0.4 + 0.35 * sharpness), (5, 0.28 + 0.32 * sharpness),
+                             (7, 0.14 + 0.28 * sharpness), (9, 0.07 + 0.2 * sharpness)]
+                noiseAmount = 0.1 + 0.42 * thr
+            case .maseratiV8:
+                // 意式 V8：低中频浑厚温暖，高阶收敛，回火另加成
+                harmonics = [(0.5, 0.6), (1, 1), (2, 0.72), (3, 0.45 + 0.18 * sharpness),
+                             (4, 0.26 + 0.2 * sharpness), (6, 0.1 + 0.14 * sharpness)]
+                noiseAmount = 0.16 + 0.5 * thr
+            case .ferrariV12:
+                // 法拉利 V12：最丝滑密集，几乎无次谐波，高阶如歌剧
+                harmonics = [(1, 0.75), (2, 0.72), (3, 0.6), (4, 0.5 + 0.3 * sharpness),
+                             (5, 0.36 + 0.3 * sharpness), (6, 0.26 + 0.28 * sharpness),
+                             (8, 0.15 + 0.26 * sharpness), (10, 0.08 + 0.2 * sharpness), (12, 0.04 + 0.14 * sharpness)]
+                noiseAmount = 0.06 + 0.3 * thr
+            case .porscheFlat6:
+                // 水平对置六缸：奇次谐波突出，金属沙哑 rasp
+                harmonics = [(0.5, 0.35), (1, 0.85), (2, 0.42), (3, 0.62 + 0.3 * sharpness),
+                             (4, 0.3 + 0.24 * sharpness), (5, 0.22 + 0.24 * sharpness),
+                             (6, 0.18 + 0.26 * sharpness), (9, 0.06 + 0.16 * sharpness)]
+                noiseAmount = 0.18 + 0.55 * thr
+            case .hellcat:
+                // 地狱猫机械增压 V8：低频最厚，增压啸叫下方单独加
+                harmonics = [(0.5, 0.7), (1, 1), (2, 0.68), (3, 0.38 + 0.22 * sharpness),
+                             (4, 0.24 + 0.28 * sharpness), (6, 0.1 + 0.2 * sharpness)]
+                noiseAmount = 0.18 + 0.6 * thr
+            case .harley:
+                // 哈雷 V 双缸：低阶为主，不均匀点火脉冲下方单独塑形
+                harmonics = [(0.5, 0.65), (1, 1), (2, 0.55), (3, 0.32 + 0.15 * sharpness),
+                             (4, 0.18 + 0.16 * sharpness), (6, 0.06 + 0.1 * sharpness)]
+                noiseAmount = 0.2 + 0.5 * thr
+            case .kawasaki:
+                // 川崎直列四缸：高阶拉满，万五千转尖叫，噪声多
+                harmonics = [(0.5, 0.2), (1, 0.85), (2, 0.8), (3, 0.55 + 0.4 * sharpness),
+                             (4, 0.42 + 0.45 * sharpness), (6, 0.22 + 0.4 * sharpness),
+                             (8, 0.12 + 0.34 * sharpness), (10, 0.06 + 0.24 * sharpness)]
+                noiseAmount = 0.22 + 0.7 * thr
+            case .ducati:
+                // 杜卡迪 L 双缸：脉冲感强，干式离合哒哒声下方单独加
+                harmonics = [(0.5, 0.5), (1, 0.95), (2, 0.6), (3, 0.4 + 0.3 * sharpness),
+                             (4, 0.26 + 0.32 * sharpness), (6, 0.12 + 0.24 * sharpness), (8, 0.06 + 0.16 * sharpness)]
+                noiseAmount = 0.2 + 0.6 * thr
             }
 
             let loadGain = 0.35 + 0.65 * thr
@@ -744,6 +836,14 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             case .turbo4: bassWeight = 0.95
             case .v12: bassWeight = 0.9
             case .motorcycle: bassWeight = 0.85
+            case .lamboV10: bassWeight = 0.95
+            case .maseratiV8: bassWeight = 1.05
+            case .ferrariV12: bassWeight = 0.9
+            case .porscheFlat6: bassWeight = 0.95
+            case .hellcat: bassWeight = 1.15
+            case .harley: bassWeight = 1.1
+            case .kawasaki: bassWeight = 0.8
+            case .ducati: bassWeight = 1.0
             }
             let subFreq = 20 + 40 * (1 - exp(-max(0, baseFreq) / 80))
             // 怠速就有沉底轰鸣，油门越深低音越猛；倒车收一点
@@ -762,13 +862,30 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 let cutoff = 0.04 + 0.25 * thr + 0.15 * sharpness
                 self.noiseState += cutoff * (white - self.noiseState)
                 sample += self.noiseState * noiseAmount
-                if veh == .turbo4 {
-                    // 涡轮哨声
-                    sample += sin(self.phase2) * 0.10 * thr * (0.4 + sharpness)
-                    self.phase2 += 2 * .pi * turboFreq / sampleRate
+                if veh == .turbo4 || veh == .hellcat {
+                    // 涡轮哨声 / 地狱猫机械增压啸叫（更高更尖，随油门涨）
+                    let whineFreq = veh == .hellcat ? 900 + sharpness * 3400 + thr * 900 : turboFreq
+                    let whineGain = veh == .hellcat ? 0.14 : 0.10
+                    sample += sin(self.phase2) * whineGain * thr * (0.4 + sharpness)
+                    self.phase2 += 2 * .pi * whineFreq / sampleRate
                     if self.phase2 > 2 * .pi * 1000 { self.phase2.formTruncatingRemainder(dividingBy: 2 * .pi) }
                 }
+                if veh == .harley {
+                    // 不均匀点火「土豆土豆」：两爆紧挨、长间隔，低转最明显
+                    let frac = (self.phase / (2 * .pi)).truncatingRemainder(dividingBy: 1)
+                    let pulse = max(exp(-pow((frac - 0.08) * 6, 2)), 0.85 * exp(-pow((frac - 0.3) * 6, 2)))
+                    sample *= (0.35 + 0.65 * pulse) * (1 - 0.45 * sharpness) + 0.45 * sharpness
+                }
+                if veh == .ducati && thr < 0.35 {
+                    // 干式离合哒哒声：怠速/低油门时随机敲击
+                    if Double.random(in: 0...1) < 0.0025 { self.cracklePhase = 0 }
+                    if self.cracklePhase < 40 {
+                        sample += (1 - self.cracklePhase / 40) * 0.22 * (0.35 - thr) / 0.35 * Double.random(in: -1...1)
+                    }
+                    self.cracklePhase += 1
+                }
                 // 回火（油车）/ 泄压阀（涡轮）：随机爆裂 / 嘶嘶泄压
+                let crackleBoost = (veh == .maseratiV8 || veh == .lamboV10 || veh == .ferrariV12) ? 1.6 : 1.0
                 if crackle > 0.05 {
                     self.cracklePhase += 1
                     if veh == .turbo4 {
@@ -776,9 +893,9 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                         let hiss = Double.random(in: -1...1) - self.noiseState
                         sample += hiss * crackle * 0.5
                     } else {
-                        if Double.random(in: 0...1) < crackle * 0.004 { self.cracklePhase = 0 }
+                        if Double.random(in: 0...1) < crackle * crackleBoost * 0.004 { self.cracklePhase = 0 }
                         if self.cracklePhase < 90 {
-                            sample += (1 - self.cracklePhase / 90) * crackle * Double.random(in: -0.9...0.9)
+                            sample += (1 - self.cracklePhase / 90) * min(1, crackle * crackleBoost) * Double.random(in: -0.9...0.9)
                         }
                     }
                 }

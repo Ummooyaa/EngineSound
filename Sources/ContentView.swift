@@ -107,18 +107,18 @@ struct ContentView: View {
     private var vehicleCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("车型").font(.headline)
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                 ForEach(VehicleType.allCases) { v in
                     Button {
                         engine.setVehicle(v)
                     } label: {
                         VStack(spacing: 4) {
                             Image(systemName: v.icon)
-                                .font(.system(size: 30))
-                                .frame(width: 56, height: 56)
+                                .font(.system(size: 24))
+                                .frame(width: 44, height: 44)
                                 .background(engine.vehicle == v ? Color.orange.opacity(0.2) : Color.gray.opacity(0.12), in: Circle())
                                 .foregroundStyle(engine.vehicle == v ? .orange : .primary)
-                            Text(v.rawValue).font(.subheadline.bold())
+                            Text(v.rawValue).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.7)
                             Text(v.subtitle).font(.caption2).foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
                         }
