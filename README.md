@@ -2,7 +2,7 @@
 
 # 🏎️ 声浪模拟 EngineSound
 
-![version](https://img.shields.io/badge/version-1.5-blue) ![iOS](https://img.shields.io/badge/iOS-17%2B-lightgrey) ![original](https://img.shields.io/badge/原创-非%20Fork-green)
+![version](https://img.shields.io/badge/version-1.5.1-blue) ![iOS](https://img.shields.io/badge/iOS-17%2B-lightgrey) ![original](https://img.shields.io/badge/原创-非%20Fork-green)
 
 **[English](#english) · [中文](#中文)**
 
@@ -12,7 +12,7 @@
 
 ## English
 
-EngineSound turns your e-bike into a sports car. GPS speed 0-35 km/h maps directly to revs (35 = redline, no gears — e-bikes have none; optional shift sound effect). Five vehicles: V8 muscle, V12 supercar, motorcycle, turbo four-cylinder with blow-off valve, EV low-speed warning sound (AVAS, fades out above 30 km/h). Reverse beeper (manual switch, GPS cannot tell reverse) plus CoreMotion accelerometer fusion: launch/acceleration/braking/reverse detection and low-speed speed estimation. Connect a Bluetooth speaker for the full effect.
+EngineSound turns your e-bike into a sports car. GPS speed 0-35 km/h maps directly to revs (35 = redline, no gears — e-bikes have none; optional shift sound effect). Four vehicles: V8 muscle, V12 supercar, motorcycle, turbo four-cylinder with blow-off valve. Reverse beeper (manual switch, GPS cannot tell reverse) plus CoreMotion accelerometer fusion: launch/acceleration/braking/reverse detection and low-speed speed estimation. Connect a Bluetooth speaker for the full effect.
 
 ### Features
 - **GPS drive mode**: speed → RPM directly (0-35 km/h, optional shift effect); acceleration shapes the throttle feel
@@ -38,7 +38,7 @@ Download the unsigned IPA from Releases, sideload with LiveContainer / SideStore
 
 ## 中文
 
-声浪模拟把你的电瓶车变成跑车：GPS 时速 0~35 直接映射转速（35 码拉满红线，电瓶车无换挡，换挡音效可选默认关）。五种车型：V8 肌肉、V12 超跑、摩托车、涡轮四缸（泄压阀）、电车低速提示音（AVAS，30 码以上自动消失）。带倒车哔哔提示音（手动开关，GPS 分不清倒车）和加速度计融合识别。接蓝牙音响效果最佳。
+声浪模拟把你的电瓶车变成跑车：GPS 时速 0~35 直接映射转速（35 码拉满红线，电瓶车无换挡，换挡音效可选默认关）。四种车型：V8 肌肉、V12 超跑、摩托车、涡轮四缸（泄压阀）。带倒车哔哔提示音（手动开关，GPS 分不清倒车）和加速度计融合识别。接蓝牙音响效果最佳。
 
 ### 功能
 - **GPS 车速模式**：时速 0~35 直接映射转速（换挡音效可选）；加速度决定油门感，猛加速更炸
@@ -62,6 +62,7 @@ XcodeGen 生成工程，GitHub Actions 自动打包未签名 IPA 并发布到 Re
 ### 版本记录
 | 版本 | 内容 |
 |---|---|
+| 1.5.1 | 删除电车低速提示音，保留四种车型（V8/V12/摩托/涡轮四缸） |
 | 1.5 | 精简车型：删除螺旋桨飞机/喷气飞机/坦克/拖拉机/三轮车，保留五种；时速映射改 0~35 码拉满 |
 | 1.4.1 | 低音拉满：全部声浪默认全开 20~60Hz 次谐波 + 排气低频轰鸣（非单独模式），防爆音软限幅 + 直流阻断 |
 | 1.4 | 硬件配合：陀螺仪压弯倾斜（声浪变亮+声像偏移）、气压计海拔/坡度（上坡加深油门）、指南针朝向、震动马达引擎震动、闪光灯倒车闪烁（可选） |

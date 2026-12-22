@@ -17,7 +17,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
     case v12 = "V12 超跑"
     case motorcycle = "摩托车"
     case turbo4 = "涡轮四缸"
-    case ev = "电车提示音"
     var id: String { rawValue }
 
     var subtitle: String {
@@ -26,7 +25,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .v12: return "高转尖叫，超跑声浪"
         case .motorcycle: return "万转咆哮，仿赛摩托"
         case .turbo4: return "涡轮哨声 + 泄压阀"
-        case .ev: return "低速科幻嗡嗡，高速消失（AVAS）"
         }
     }
     var icon: String {
@@ -35,7 +33,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .v12: return "flag.checkered"
         case .motorcycle: return "motorcycle.fill"
         case .turbo4: return "wind"
-        case .ev: return "bolt.car.fill"
         }
     }
     var idleRPM: Double {
@@ -44,7 +41,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .v12: return 900
         case .motorcycle: return 1400
         case .turbo4: return 850
-        case .ev: return 0
         }
     }
     var redlineRPM: Double {
@@ -53,7 +49,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .v12: return 9000
         case .motorcycle: return 14000
         case .turbo4: return 7000
-        case .ev: return 3000   // 电车用等效转速显示音高
         }
     }
     /// 基频倍率：baseFreq = rpm/60 * k
@@ -63,7 +58,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .v12: return 3.0
         case .motorcycle: return 2.0
         case .turbo4: return 2.0
-        case .ev: return 0
         }
     }
 }
@@ -528,12 +522,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
 
         if isStarting, let t0 = startTime {
             let t = now.timeIntervalSince(t0)
-            if vehicle == .ev {
-                // 电车：就绪提示音，等效转速快速升起
-                rpm = min(1200, t * 1500)
-                throttle = 0.3
-                if t > 0.8 { isStarting = false; isRunning = true }
-            } else if t < 1.1 {
+            if t < 1.1 {
                 rpm = 320 + 260 * abs(sin(t * 22)) + Double.random(in: -40...40)
                 throttle = 0.15
             } else if t < 1.7 {
@@ -610,7 +599,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             targetThrottle = min(1, 0.4 + fusedAccel / 10 + ratio * 0.3)
         } else if fusedAccel < -1.5 {
             targetThrottle = 0.05
-            if vehicle != .ev { renderCrackle = min(1, -fusedAccel / 15) }
+            renderCrackle = min(1, -fusedAccel / 15)
         } else {
             targetThrottle = 0.25 + ratio * 0.45
         }
@@ -623,7 +612,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         let idle = vehicle.idleRPM
         let redline = vehicle.redlineRPM
         var targetRPM: Double
-        if shiftEffectEnabled && vehicle != .ev && !effectiveReverse {
+        if shiftEffectEnabled && !effectiveReverse {
             // 可选换挡音效：5 个虚拟挡位区间，区间内转速爬升、跨区间掉转
             let band = min(4, Int(speed / 7))           // 每 7km/h 一挡，35 码五挡
             gear = band + 1
@@ -633,7 +622,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         } else {
             gear = 1
             targetRPM = idle + ratio * (redline - idle)
-            if speed < 1 && vehicle != .ev { targetRPM = idle + throttle * 600 }
+            if speed < 1 { targetRPM = idle + throttle * 600 }
         }
         let rate = targetRPM < rpm ? 0.4 : 0.28
         rpm += (targetRPM - rpm) * rate
@@ -650,7 +639,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         let idle = vehicle.idleRPM
         let redline = vehicle.redlineRPM
         let targetRPM = idle + throttle * (redline - idle)
-        if shiftEffectEnabled && vehicle != .ev {
+        if shiftEffectEnabled {
             if rpm > redline * 0.9 && throttle > 0.7 {
                 manualGearHold += 0.05
                 if manualGearHold > 0.7 && gear < 6 {
@@ -667,11 +656,11 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             gear = 1
         }
         if renderCrackle > 0 { renderCrackle = max(0, renderCrackle - 0.04) }
-        // 虚拟车速 0~35 与油门联动（电车提示音靠它淡出）
+        // 虚拟车速 0~35 与油门联动
         speedKmh = throttle * fullSpeedKmh
         let rate = targetRPM < rpm ? 0.18 : 0.12
         rpm += (targetRPM - rpm) * rate
-        if vehicle != .ev && rpm > redline * 0.97 && throttle > 0.9 {
+        if rpm > redline * 0.97 && throttle > 0.9 {
             rpm = redline * 0.97 + Double.random(in: -redline * 0.02...redline * 0.02)
         }
     }
@@ -701,7 +690,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             let thr = self.renderThrottle
             let vol = self.renderVolume
             let crackle = self.renderCrackle
-            let speed = self.renderSpeedKmh
             let veh = self.renderVehicle
             let reverse = self.renderReverse
             let overspeed = self.renderOverspeed
@@ -740,28 +728,13 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 harmonics = [(0.5, 0.4), (1, 0.9), (2, 0.5), (3, 0.28 + 0.2 * sharpness),
                              (4, 0.18 + 0.22 * sharpness), (6, 0.08 + 0.14 * sharpness)]
                 noiseAmount = 0.12 + 0.45 * thr
-            case .ev:
-                harmonics = []   // 电车单独合成
-                noiseAmount = 0
             }
 
             let loadGain = 0.35 + 0.65 * thr
             // 主声浪略让位，给拉满的低音留动态余量，防爆音
-            var amp = 0.5 * vol * loadGain * (1 + 0.3 * abs(lean) + 0.2 * max(0, gradeLoad)) * 0.85
+            let amp = 0.5 * vol * loadGain * (1 + 0.3 * abs(lean) + 0.2 * max(0, gradeLoad)) * 0.85
 
-            // 电车 AVAS：低速明显，20~30km/h 淡出，高速消失；静止不响
-            var evFreq = 0.0
-            var evFade = 1.0
-            if veh == .ev {
-                if speed < 0.5 { evFade = 0 }
-                else if speed < 20 { evFade = min(1, speed / 3) }
-                else if speed < 30 { evFade = 1 - (speed - 20) / 10 }
-                else { evFade = 0 }
-                amp = 0.45 * vol * evFade
-                evFreq = 90 + speed * 14    // 音高随车速升，提醒路人
-            }
-
-            let baseFreq = veh == .ev ? evFreq : rpmNow / 60.0 * veh.firingK
+            let baseFreq = rpmNow / 60.0 * veh.firingK
 
             // 低音拉满：所有含低音成分的声浪默认全开（不是单独模式，无开关）。
             // 次谐波层频率压进 20~60Hz：怠速约 26~32Hz 沉底，高转爬到约 60Hz 不糊成一片。
@@ -771,54 +744,41 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             case .turbo4: bassWeight = 0.95
             case .v12: bassWeight = 0.9
             case .motorcycle: bassWeight = 0.85
-            case .ev: bassWeight = 0.7
             }
             let subFreq = 20 + 40 * (1 - exp(-max(0, baseFreq) / 80))
-            // 怠速就有沉底轰鸣，油门越深低音越猛；电车低音随 AVAS 一起淡出，倒车收一点
+            // 怠速就有沉底轰鸣，油门越深低音越猛；倒车收一点
             var bassTargetGain = 0.62 * bassWeight * (0.55 + 0.85 * thr) * vol
-            if veh == .ev { bassTargetGain *= evFade }
             if reverse { bassTargetGain *= 0.65 }
             // 涡轮哨频率：随转速和油门升
             let turboFreq = 1200 + sharpness * 2600 + thr * 600
 
             for frame in 0..<frames {
                 var sample = 0.0
-                if veh == .ev {
-                    // 科幻嗡嗡：基频 + 五度 + 八度 + 微颤
-                    let tremolo = 0.85 + 0.15 * sin(self.phase2 * 0.5)
-                    sample = (sin(self.phase) * 0.7
-                              + sin(self.phase * 1.5) * 0.35
-                              + sin(self.phase * 2) * 0.3
-                              + sin(self.phase * 3) * 0.12) * tremolo
-                    sample /= 1.5
-                    self.phase2 += 2 * .pi * 6 / sampleRate
-                } else {
-                    for (mult, weight) in harmonics {
-                        sample += weight * sin(self.phase * mult)
-                    }
-                    sample /= 2.6
-                    let white = Double.random(in: -1...1)
-                    let cutoff = 0.04 + 0.25 * thr + 0.15 * sharpness
-                    self.noiseState += cutoff * (white - self.noiseState)
-                    sample += self.noiseState * noiseAmount
+                for (mult, weight) in harmonics {
+                    sample += weight * sin(self.phase * mult)
+                }
+                sample /= 2.6
+                let white = Double.random(in: -1...1)
+                let cutoff = 0.04 + 0.25 * thr + 0.15 * sharpness
+                self.noiseState += cutoff * (white - self.noiseState)
+                sample += self.noiseState * noiseAmount
+                if veh == .turbo4 {
+                    // 涡轮哨声
+                    sample += sin(self.phase2) * 0.10 * thr * (0.4 + sharpness)
+                    self.phase2 += 2 * .pi * turboFreq / sampleRate
+                    if self.phase2 > 2 * .pi * 1000 { self.phase2.formTruncatingRemainder(dividingBy: 2 * .pi) }
+                }
+                // 回火（油车）/ 泄压阀（涡轮）：随机爆裂 / 嘶嘶泄压
+                if crackle > 0.05 {
+                    self.cracklePhase += 1
                     if veh == .turbo4 {
-                        // 涡轮哨声
-                        sample += sin(self.phase2) * 0.10 * thr * (0.4 + sharpness)
-                        self.phase2 += 2 * .pi * turboFreq / sampleRate
-                        if self.phase2 > 2 * .pi * 1000 { self.phase2.formTruncatingRemainder(dividingBy: 2 * .pi) }
-                    }
-                    // 回火（油车）/ 泄压阀（涡轮）：随机爆裂 / 嘶嘶泄压
-                    if crackle > 0.05 {
-                        self.cracklePhase += 1
-                        if veh == .turbo4 {
-                            // 泄压：高通感噪声嘶声，约 0.35 秒衰减
-                            let hiss = Double.random(in: -1...1) - self.noiseState
-                            sample += hiss * crackle * 0.5
-                        } else {
-                            if Double.random(in: 0...1) < crackle * 0.004 { self.cracklePhase = 0 }
-                            if self.cracklePhase < 90 {
-                                sample += (1 - self.cracklePhase / 90) * crackle * Double.random(in: -0.9...0.9)
-                            }
+                        // 泄压：高通感噪声嘶声，约 0.35 秒衰减
+                        let hiss = Double.random(in: -1...1) - self.noiseState
+                        sample += hiss * crackle * 0.5
+                    } else {
+                        if Double.random(in: 0...1) < crackle * 0.004 { self.cracklePhase = 0 }
+                        if self.cracklePhase < 90 {
+                            sample += (1 - self.cracklePhase / 90) * crackle * Double.random(in: -0.9...0.9)
                         }
                     }
                 }

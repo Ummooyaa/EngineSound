@@ -149,7 +149,7 @@ struct ContentView: View {
             }
             .pickerStyle(.segmented)
             Text(engine.mode == .gps
-                 ? "骑电瓶车用：时速 0~35 直接映射转速，35 码拉满红线，无换挡。加速更炸，收油回火。电车提示音低速响、超过 30 码自动消失。"
+                 ? "骑电瓶车用：时速 0~35 直接映射转速，35 码拉满红线，无换挡。加速更炸，收油回火。"
                  : "在家演示：拖油门滑杆轰油门。开了换挡音效才会升挡掉转。")
                 .font(.footnote).foregroundStyle(.secondary)
         }
