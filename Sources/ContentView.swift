@@ -31,12 +31,15 @@ struct ContentView: View {
                 controlsCard
                 vehicleCard
                 modeCard
-                reverseCard
-                hardwareCard
-                overspeedCard
                 if engine.mode == .manual { manualCard }
-                volumeCard
-                tipsCard
+                CollapsibleCard(title: "更多设置（硬件 / 超速 / 音量 / 提示）", icon: "slider.horizontal.3") {
+                    VStack(spacing: 16) {
+                        hardwareCard
+                        overspeedCard
+                        volumeCard
+                        tipsCard
+                    }
+                }
             }
             .padding()
         }
@@ -55,7 +58,7 @@ struct ContentView: View {
                 Image(systemName: "flag.checkered")
                     .font(.title2.bold()).foregroundStyle(Racing.accent)
                 Text("声浪模拟").font(.largeTitle.bold()).foregroundStyle(.white)
-                Text("1.8.1")
+                Text("1.8.2")
                     .font(.caption.bold()).foregroundStyle(.white)
                     .padding(.horizontal, 8).padding(.vertical, 3)
                     .background(LinearGradient(colors: [Racing.accent, Racing.accent2],
@@ -203,6 +206,44 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
 
+            // 倒车醒目大按钮
+            Button {
+                engine.setReverseManual(!engine.reverseManual)
+            } label: {
+                HStack(spacing: 12) {
+                    Text("R").font(.system(size: 34, weight: .heavy, design: .rounded))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(engine.reverseManual ? "倒车中 · 哔哔提醒" : "倒车")
+                            .font(.title3.bold())
+                        Text(engine.autoReverseDetected ? "加速度计：疑似倒车" : "点开哔哔 + 低速声浪，再点关闭")
+                            .font(.caption).opacity(0.85)
+                    }
+                    Spacer()
+                    Image(systemName: engine.reverseManual ? "speaker.wave.3.fill" : "arrow.uturn.backward")
+                        .font(.title2.bold())
+                }
+                .foregroundStyle(.white)
+                .padding(.vertical, 16).padding(.horizontal, 18)
+                .frame(maxWidth: .infinity)
+                .background(engine.reverseManual
+                    ? AnyShapeStyle(LinearGradient(colors: [.red, .orange], startPoint: .leading, endPoint: .trailing))
+                    : AnyShapeStyle(Color.white.opacity(0.09)),
+                    in: RoundedRectangle(cornerRadius: 18))
+                .overlay(RoundedRectangle(cornerRadius: 18)
+                    .stroke(engine.reverseManual ? Color.red : Color.white.opacity(0.25), lineWidth: engine.reverseManual ? 2 : 1))
+                .shadow(color: engine.reverseManual ? Color.red.opacity(0.55) : .clear, radius: 12, y: 4)
+            }
+            .buttonStyle(.plain)
+            HStack {
+                Button(engine.forwardCalibrated ? "重新校准车头方向" : "校准车头方向") {
+                    engine.calibrateForward()
+                }
+                .buttonStyle(.bordered).tint(.white.opacity(0.7))
+                Spacer()
+                Text("GPS 分不清方向，手动开关最准")
+                    .font(.caption).foregroundStyle(.white.opacity(0.55))
+            }
+
             Divider().overlay(Color.white.opacity(0.12))
 
             // 排气阀门：开=炸，关=闷
@@ -302,30 +343,6 @@ struct ContentView: View {
             Text(engine.mode == .gps
                  ? "骑电瓶车用：时速 0~35 直接映射转速，35 码拉满红线，无换挡。加速更炸，收油回火。"
                  : "在家演示：拖油门滑杆轰油门。开了换挡音效才会升挡掉转。")
-                .font(.footnote).foregroundStyle(.secondary)
-        }
-        .padding()
-        .racingCard()
-    }
-
-    private var reverseCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("倒车").font(.headline)
-            Toggle("倒车提示音（哔哔 + 低速声浪）", isOn: Binding(
-                get: { engine.reverseManual },
-                set: { engine.setReverseManual($0) }
-            ))
-            .font(.subheadline)
-            HStack {
-                Button(engine.forwardCalibrated ? "重新校准车头方向" : "校准车头方向") {
-                    engine.calibrateForward()
-                }
-                .buttonStyle(.bordered)
-                Spacer()
-                Text(engine.autoReverseDetected ? "加速度计：疑似倒车" : "加速度计待命")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-            Text("GPS 分不清前进倒车：手动开开关最准。加速度计辅助识别——静止时向后加速判疑似倒车，行驶中负加速度判减速。校准时手机顶部朝车头，或起步加速瞬间点校准；行驶加速时也会自动学习车头方向。")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .padding()
@@ -479,6 +496,33 @@ struct ContentView: View {
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
+        .racingCard()
+    }
+}
+
+/// 折叠卡片：次要设置默认收起，页面不拖长
+struct CollapsibleCard<Content: View>: View {
+    let title: String
+    let icon: String
+    @ViewBuilder let content: () -> Content
+    @State private var expanded = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { expanded.toggle() }
+            } label: {
+                HStack {
+                    Image(systemName: icon).foregroundStyle(Racing.accent)
+                    Text(title).font(.headline).foregroundStyle(.white)
+                    Spacer()
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .foregroundStyle(.white.opacity(0.6))
+                }
+            }
+            .buttonStyle(.plain)
+            if expanded { content() }
+        }
         .padding()
         .racingCard()
     }
