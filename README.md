@@ -1,1 +1,70 @@
-# EngineSound
+<div align="center">
+
+# 🏎️ 声浪模拟 EngineSound
+
+![version](https://img.shields.io/badge/version-1.2.1-blue) ![iOS](https://img.shields.io/badge/iOS-17%2B-lightgrey) ![original](https://img.shields.io/badge/原创-非%20Fork-green)
+
+**[English](#english) · [中文](#中文)**
+
+</div>
+
+<a id="english"></a>
+
+## English
+
+EngineSound turns your e-bike into a sports car. GPS speed 0-50 km/h maps directly to revs (50 = redline, no gears — e-bikes have none; optional shift sound effect). Ten vehicles: V8 muscle, V12 supercar, motorcycle, turbo four-cylinder with blow-off valve, EV low-speed warning sound (AVAS, fades out above 30 km/h), propeller plane, jet, tank, tractor and tricycle. Reverse beeper (manual switch, GPS cannot tell reverse) plus CoreMotion accelerometer fusion: launch/acceleration/braking/reverse detection and low-speed speed estimation. Connect a Bluetooth speaker for the full effect.
+
+### Features
+- **GPS drive mode**: speed → RPM directly (0-50 km/h, optional shift effect); acceleration shapes the throttle feel
+- **CoreMotion fusion**: accelerometer detects launch / acceleration / braking / suspected reverse (backward acceleration from standstill), fills in low-speed speed where GPS lags; forward direction auto-learns or calibrate manually
+- **Reverse beeper**: manual switch (GPS cannot tell direction) — 1kHz beep-beep + capped low-speed sound, R gear display
+- **Manual throttle mode**: rev it at home with a slider, no GPS needed; auto upshift at high revs, downshift crackles
+- **Ignition & shutdown**: starter-motor crank, flare on start, rev decay on stop
+- **Real-time synthesis**: AVAudioEngine, harmonic V8 model + exhaust noise + overrun crackle, no audio files
+- **Background playback**: keeps sounding with screen locked (audio + location background modes)
+- Tachometer UI with redline, speed / gear / throttle readouts
+
+### Install
+Download the unsigned IPA from Releases, sideload with LiveContainer / SideStore. iOS 17+. Allow location for GPS mode (location stays on-device).
+
+**Keywords**: engine sound simulator, exhaust sound, V8 sound, car sound, GPS speed, fake engine noise, e-bike sound, rev simulator, tank sound, tractor sound, jet sound, reverse beeper
+
+---
+
+<a id="中文"></a>
+
+## 中文
+
+声浪模拟把你的电瓶车变成跑车：GPS 时速 0~50 直接映射转速（50 码拉满红线，电瓶车无换挡，换挡音效可选默认关）。十种车型：V8 肌肉、V12 超跑、摩托车、涡轮四缸（泄压阀）、电车低速提示音（AVAS，30 码以上自动消失）、螺旋桨飞机、喷气飞机、坦克、拖拉机、三轮车。带倒车哔哔提示音（手动开关，GPS 分不清倒车）和加速度计融合识别。接蓝牙音响效果最佳。
+
+### 功能
+- **GPS 车速模式**：时速 0~50 直接映射转速（换挡音效可选）；加速度决定油门感，猛加速更炸
+- **加速度计融合**：CoreMotion 识别起步加速/加速/减速/疑似倒车（静止时向后加速），低速段补 GPS 车速；车头方向可校准、行驶加速自动学习
+- **倒车提示音**：手动开关（GPS 分不清方向），哔哔声 + 低速声浪封顶，挡位显示 R
+- **手动油门模式**：在家拖滑杆轰油门，无需 GPS；高转保持自动升挡，松油降挡带回火
+- **点火/熄火**：启动马达打火声、点火后转速冲高、熄火转速衰减
+- **实时合成**：AVAudioEngine 谐波 V8 模型 + 排气噪声 + 回火，无音频文件
+- **后台播放**：锁屏也能响（音频+定位后台模式）
+- 转速表界面（红线区）、车速/挡位/油门读数
+
+### 使用方法
+Releases 下载未签名 IPA，LiveContainer / SideStore 侧载。iOS 17+。GPS 模式请允许定位（定位只在本机使用，不上传）。先点火再骑行，注意音量别扰民，骑行别看手机。
+
+### 构建
+XcodeGen 生成工程，GitHub Actions 自动打包未签名 IPA 并发布到 Releases。
+
+### 版本记录
+| 版本 | 内容 |
+|---|---|
+| 1.2.1 | 车型卡片大图标、大号车速码数显示、转速表指针平滑动效 |
+| 1.2 | 新增螺旋桨飞机/喷气飞机/坦克/拖拉机/三轮车；倒车哔哔提示音（手动开关）；CoreMotion 加速度计融合（起步/加速/减速/疑似倒车识别、低速补速） |
+| 1.1 | 多车型（V8/V12/摩托/涡轮四缸/电车提示音）；时速 0~50 直接映射，换挡音效可选默认关 |
+| 1.0 | 首版：GPS 车速声浪、手动油门、点火/熄火、后台播放 |
+
+<div align="center">
+
+**作者：[Ummooyaa](https://github.com/Ummooyaa)** · 原创项目，非 Fork · 由 Muse 协助开发
+
+骑电瓶车，也能有跑车声浪 🏎️
+
+</div>
