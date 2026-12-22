@@ -407,6 +407,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var overspeedBeepTime: Double = 0
     // 1.4.1 低音拉满（默认全开，不是单独模式）：次谐波 + 排气低频轰鸣
     private var subPhase: Double = 0
+    private var subHalfPhase: Double = 0   // 2.0.1 低八度层（约 18~30Hz，低音炮胸腔震感）
     private var subFreqSmooth: Double = 30
     private var bassGainSmooth: Double = 0
     private var rumbleState1: Double = 0
@@ -1400,13 +1401,20 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             // 排气共振器系数（双极点共振器）：油门深时排气温度高，共振频率微升
             var resCoeff: [(Double, Double, Double)] = []
             var resCoeffR: [(Double, Double, Double)] = []
-            for (freq, q, gain) in veh.exhaustResonances {
+            // 2.0.1 低频共振峰加强：最低两个共振峰增益拉高、Q 提高（衰减更慢、
+            // 轰鸣拖尾更长），第三峰小幅加强，高频峰不动——低音先声夺人，
+            // 又不把中高频一起糊掉。用户明确要低音拉满、不怕占内存/算力。
+            let lowResGainBoost = [1.85, 1.50, 1.18, 1.0]
+            let lowResQBoost = [1.30, 1.20, 1.05, 1.0]
+            for (idx, (freq, q, gain)) in veh.exhaustResonances.enumerated() {
                 let f = freq * (1 + 0.05 * thr)
-                let r = exp(-Double.pi * (f / q) / sampleRate)
-                resCoeff.append((2 * r * cos(2 * Double.pi * f / sampleRate), r * r, (1 - r) * gain))
+                let qBoosted = q * lowResQBoost[idx]
+                let gainBoosted = gain * lowResGainBoost[idx]
+                let r = exp(-Double.pi * (f / qBoosted) / sampleRate)
+                resCoeff.append((2 * r * cos(2 * Double.pi * f / sampleRate), r * r, (1 - r) * gainBoosted))
                 let fr = f * 1.004   // 右声道微失谐，立体声宽度
-                let rr = exp(-Double.pi * (fr / q) / sampleRate)
-                resCoeffR.append((2 * rr * cos(2 * Double.pi * fr / sampleRate), rr * rr, (1 - rr) * gain))
+                let rr = exp(-Double.pi * (fr / qBoosted) / sampleRate)
+                resCoeffR.append((2 * rr * cos(2 * Double.pi * fr / sampleRate), rr * rr, (1 - rr) * gainBoosted))
             }
             // 消音器低通：收油闷、全油门通透
             // 低速消音器更闷（真车低速排气本就闷），压掉共振峰高频滋滋成分
@@ -1429,32 +1437,35 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             let intakeG = (1 - intakeR) * 2.2
 
             let loadGain = 0.35 + 0.65 * thr
-            // 主声浪略让位，给拉满的低音留动态余量，防爆音
-            let amp = 0.85 * vol * loadGain * (1 + 0.3 * abs(lean) + 0.2 * max(0, gradeLoad)) * 0.85
+            // 主声浪让位（2.0.1 让得更多 0.85→0.76），给拉满的低音留动态余量，
+            // 低音占比更高又不把限幅器压扁、防爆音
+            let amp = 0.85 * vol * loadGain * (1 + 0.3 * abs(lean) + 0.2 * max(0, gradeLoad)) * 0.76
                 * (0.74 + 0.40 * valve) * (1 + 0.08 * cold) * (engineSoundOn ? 1 : 0)
 
             let baseFreq = rpmNow / 60.0 * veh.firingK
 
-            // 低音拉满：所有含低音成分的声浪默认全开（不是单独模式，无开关）。
-            // 次谐波层频率压进 20~60Hz：怠速约 26~32Hz 沉底，高转爬到约 60Hz 不糊成一片。
+            // 低音拉满（2.0.1 再加强）：所有含低音成分的声浪默认全开（不是单独模式，无开关）。
+            // 次谐波层频率压进 18~60Hz：怠速约 25~30Hz 沉底，高转爬到约 60Hz 不糊成一片。
             let bassWeight: Double
             switch veh {
             case .v8: bassWeight = 1.0
             case .turbo4: bassWeight = 0.95
-            case .v12: bassWeight = 0.9
-            case .motorcycle: bassWeight = 0.85
+            case .v12: bassWeight = 1.0
+            case .motorcycle: bassWeight = 0.95
             case .lamboV10: bassWeight = 0.95
             case .maseratiV8: bassWeight = 1.05
-            case .ferrariV12: bassWeight = 0.9
+            case .ferrariV12: bassWeight = 1.0
             case .porscheFlat6: bassWeight = 0.95
             case .hellcat: bassWeight = 1.15
             case .harley: bassWeight = 1.1
-            case .kawasaki: bassWeight = 0.8
+            case .kawasaki: bassWeight = 0.9
             case .ducati: bassWeight = 1.0
             }
-            let subFreq = 20 + 40 * (1 - exp(-max(0, baseFreq) / 80))
-            // 怠速就有沉底轰鸣，油门越深低音越猛；倒车收一点
-            var bassTargetGain = 0.62 * bassWeight * (0.55 + 0.85 * thr) * vol * (0.68 + 0.48 * valve)
+            let subFreq = 18 + 42 * (1 - exp(-max(0, baseFreq) / 90))
+            // 怠速就有沉底轰鸣，油门越深低音越猛；倒车收一点（保哔声清楚）。
+            // 2.0.1：次谐波增益 0.62→0.80（约 +2.2dB），叠加谐波/饱和/共振峰
+            // 加强后低音整体约 +3~4dB；再高只会把限幅器压扁、音响破音。
+            var bassTargetGain = 0.80 * bassWeight * (0.60 + 0.90 * thr) * vol * (0.68 + 0.48 * valve)
             if reverse { bassTargetGain *= 0.65 }
             if !engineSoundOn { bassTargetGain = 0 }
             // 涡轮哨频率：随转速和油门升
@@ -1589,21 +1600,43 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 sampleR = tanh((sampleR + monoExtra) * amp * 1.6)
                 sample = (sampleL + sampleR) / 2
 
-                // 次谐波低频层（20~60Hz）+ 排气低频轰鸣：频率/增益平滑跟随，防咔哒声
+                // 次谐波低频层（18~60Hz）+ 低八度层 + 排气低频轰鸣：
+                // 频率平滑跟随防咔哒；增益快攻慢放，拧油门低音立刻跟上、松油拖尾。
                 self.subFreqSmooth += (subFreq - self.subFreqSmooth) * 0.001
-                self.bassGainSmooth += (bassTargetGain - self.bassGainSmooth) * 0.0006
-                self.subPhase += 2 * .pi * self.subFreqSmooth / sampleRate
-                if self.subPhase > 2 * .pi * 1000 { self.subPhase.formTruncatingRemainder(dividingBy: 2 * .pi) }
-                // 基波沉底 + 二/三次谐波让小音响也听得见低音轮廓；爆燃脉冲调制出排气一顿一顿的轰鸣感
-                let subOsc = (sin(self.subPhase) + 0.38 * sin(self.subPhase * 2) + 0.14 * sin(self.subPhase * 3)) / 1.15
-                let exhaustPulse = 0.82 + 0.35 * min(1, self.pulseEnv)
-                // 双级低通噪声 = 排气低频轰鸣（约 70Hz 以下），随爆燃脉冲起伏
+                let bassAttack = bassTargetGain > self.bassGainSmooth ? 0.0022 : 0.0004
+                self.bassGainSmooth += (bassTargetGain - self.bassGainSmooth) * bassAttack
+                // 2.0.1：基波沉底 + 二/三/四次谐波加强（小音响放不出 30Hz 时
+                // 靠谐波听出低音轮廓和压迫感），再过 tanh 饱和增厚；
+                // 2 倍过采样算饱和，用户不怕占内存/算力，换来谐波不混叠发毛。
+                let subInc = 2 * .pi * self.subFreqSmooth / sampleRate
+                var subSatSum = 0.0
+                for _ in 0..<2 {
+                    self.subPhase += subInc / 2
+                    if self.subPhase > 2 * .pi * 1000 { self.subPhase.formTruncatingRemainder(dividingBy: 2 * .pi) }
+                    let subRaw = (sin(self.subPhase) + 0.52 * sin(self.subPhase * 2)
+                        + 0.24 * sin(self.subPhase * 3) + 0.08 * sin(self.subPhase * 4)) / 1.28
+                    subSatSum += tanh(subRaw * 1.35)
+                }
+                let subOsc = subSatSum / 2 / 0.874   // 除以 tanh(1.35) 归一化峰值
+                // 低八度层：次谐波频率够高时（>36Hz）叠一半频率（约 18~30Hz），
+                // 真低音炮的胸腔震感；怠速频率太低时自动关掉，不浪费动态余量。
+                self.subHalfPhase += subInc / 2
+                if self.subHalfPhase > 2 * .pi * 1000 { self.subHalfPhase.formTruncatingRemainder(dividingBy: 2 * .pi) }
+                let infraGateRaw = min(1, max(0, (self.subFreqSmooth - 36) / 16))
+                let infraGate = infraGateRaw * infraGateRaw * (3 - 2 * infraGateRaw)
+                let infraOsc = sin(self.subHalfPhase) * 0.22 * infraGate
+                // 爆燃脉冲调制出排气一顿一顿的轰鸣感（2.0.1 调制更深，打击感更强）
+                let exhaustPulse = 0.78 + 0.50 * min(1, self.pulseEnv)
+                // 双级低通噪声 = 排气低频轰鸣（2.0.1 截止更低约 55Hz 以下、增益回升），
+                // 随爆燃脉冲起伏；这是低频轰鸣不是莎莎噪声，不与 1.9 压噪声冲突
                 let rumbleWhite = Double.random(in: -1...1)
-                self.rumbleState1 += 0.012 * (rumbleWhite - self.rumbleState1)
-                self.rumbleState2 += 0.012 * (self.rumbleState1 - self.rumbleState2)
+                self.rumbleState1 += 0.009 * (rumbleWhite - self.rumbleState1)
+                self.rumbleState2 += 0.009 * (self.rumbleState1 - self.rumbleState2)
                 let rumble = self.rumbleState2 * 6.0 * (0.65 + 0.8 * min(1, self.pulseEnv))
-                // 1.9：低频轰鸣噪声也压一点（0.5→0.3），低音主体靠次谐波振荡器
-                if engineSoundOn { sample += (subOsc * exhaustPulse + rumble * 0.3) * self.bassGainSmooth }
+                if engineSoundOn {
+                    sample += (subOsc * exhaustPulse + infraOsc * (0.85 + 0.3 * min(1, self.pulseEnv))
+                        + rumble * 0.42) * self.bassGainSmooth
+                }
 
                 if reverse {
                     // 倒车哔哔：1000Hz，响 0.18s 停 0.42s，独立音量不被声浪盖住

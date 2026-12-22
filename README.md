@@ -2,7 +2,7 @@
 
 # 🏎️ 声浪模拟 EngineSound
 
-![version](https://img.shields.io/badge/version-2.0-blue) ![iOS](https://img.shields.io/badge/iOS-17%2B-lightgrey) ![license](https://img.shields.io/badge/license-MIT-green) ![original](https://img.shields.io/badge/原创-非%20Fork-green)
+![version](https://img.shields.io/badge/version-2.0.1-blue) ![iOS](https://img.shields.io/badge/iOS-17%2B-lightgrey) ![license](https://img.shields.io/badge/license-MIT-green) ![original](https://img.shields.io/badge/原创-非%20Fork-green)
 
 **[English](#english) · [中文](#中文)**
 
@@ -23,7 +23,7 @@ EngineSound turns your e-bike into a sports car. GPS speed 0-35 km/h maps direct
 - **Ignition & shutdown**: starter-motor crank, flare on start, rev decay on stop
 - **Real-time synthesis (1.7 physical model)**: firing pulse train with each car's real firing intervals (Harley 315/405, Ducati 270/450, cross-plane V8 burble, Lambo V10 90/54) exciting exhaust-pipe resonance formants, plus intake noise, mechanical/valve noise, muffler lowpass that opens with throttle, idle lope and per-cylinder imbalance — no audio files
 - **Background playback**: keeps sounding with screen locked (audio + location background modes)
-- **Bass maxed by default (1.4.1)**: every sound with a bass component gets a full 20-60Hz sub-harmonic layer plus low exhaust rumble — always on, not a separate mode; soft limiter prevents clipping, best with a Bluetooth speaker / subwoofer
+- **Bass maxed by default (1.4.1, boosted again in 2.0.1)**: every sound with a bass component gets a full 18-60Hz sub-harmonic layer (stronger gain, richer harmonics with 2x-oversampled saturation so small speakers still convey the bass, plus a gated octave-down layer around 18-30Hz for real subwoofers), boosted low exhaust resonance formants and deeper exhaust rumble — always on, not a separate mode; main sound yields headroom and a soft limiter prevents clipping, best with a Bluetooth speaker / subwoofer
 - **Hardware fusion (1.4)**: gyroscope lean-angle detection (cornering makes the sound brighter, louder and panned toward the lean), barometer altitude/grade (uphill deepens throttle), compass heading, Taptic Engine vibration that grows with RPM, optional flashlight reverse blinking
 - **Horn (1.8)**: hold-to-honk dual-tone horn (400+500Hz cars, higher single tone bikes), works even before ignition
 - **Turn signals (1.8)**: left/right/off with relay click-clack sound and blinking arrows
@@ -60,7 +60,7 @@ This project is open source under the MIT License — free for everyone to use, 
 - **点火/熄火**：启动马达打火声、点火后转速冲高、熄火转速衰减
 - **实时合成（1.7 物理模型）**：按各车型真实点火间隔（哈雷 315/405、杜卡迪 270/450、十字曲轴 V8 burble、兰博 V10 90/54）生成点火脉冲串，激励排气管共振峰，叠加进气噪声、机械/气门噪声，消音器低通随油门开合，带怠速抖动和各缸不均衡——不再是谐波正弦叠加，无音频文件
 - **后台播放**：锁屏也能响（音频+定位后台模式）
-- **低音拉满（1.4.1）**：所有含低音成分的声浪默认全开 20~60Hz 次谐波层 + 排气低频轰鸣，不是单独模式、无开关；防爆音软限幅，接蓝牙音响/低音炮最震
+- **低音拉满（1.4.1，2.0.1 再加强）**：所有含低音成分的声浪默认全开 18~60Hz 次谐波层（增益拉高、谐波加强+2倍过采样饱和，小音响也能听出低音轮廓；另加低八度层约18~30Hz喂真低音炮）+ 低频排气共振峰加强 + 更沉的排气轰鸣，不是单独模式、无开关；主声浪让位留动态余量+防爆音软限幅，接蓝牙音响/低音炮最震，先听到低音再看到车
 - **硬件配合（1.4）**：陀螺仪测压弯倾斜（倾得越狠声浪越炸、声像往倾斜方向偏）、气压计测海拔算坡度（上坡油门自动加深）、指南针朝向、震动马达模拟引擎震动（转速越高震越强）、闪光灯倒车闪烁（可选默认关）
 - **喇叭（1.8）**：按住响、松开停，双音喇叭（汽车 400+500Hz，摩托高音），未点火也能按
 - **转向灯（1.8）**：左转/右转/关闭，继电器哒哒声 + 箭头闪烁
@@ -84,6 +84,7 @@ XcodeGen 生成工程，GitHub Actions 自动打包未签名 IPA 并发布到 Re
 ### 版本记录
 | 版本 | 内容 |
 |---|---|
+| 2.0.1 | 低音再加强：次谐波增益 0.62→0.80、频率下探 18~60Hz、车型低音权重下限抬高；二/三/四次谐波加强 + tanh 饱和（2 倍过采样防混叠），小音响靠谐波听出低音；新增低八度层（约 18~30Hz，频率够高才开）喂低音炮；最低两个排气共振峰增益 ×1.85/×1.50 且 Q 提高拖尾更长；排气轰鸣更沉更强；主声浪让位留余量，低音快攻慢放跟油门；防爆音限幅不变 |
 | 2.0 | 单次骑行统计：点火开始、熄火结算，骑行时间/移动时间、GPS 距离、平均速度（全程+移动）、最高速度；历史记录最近 50 次持久保存（累计距离、可清除），太短不进历史；距离按定位点累加并过滤精度差/跳变/漂移，最高速防 GPS 尖峰；修复版本号不进 IPA（Info.plist 版本键指向 MARKETING_VERSION/CURRENT_PROJECT_VERSION，侧载页与界面徽标读真实版本） |
 | 1.9 | 加速计时：0~35 码起步自动计时（停稳待命、起步开始、35 码停表），10/20/30 分段、上一趟/完成趟数/历史最佳持久保存（带日期、可清除），中途停下或明显减速作废，只认 GPS 车速；所有噪声层再压低（进气/机械/气流约三分之一），泄压阀嘶声大幅减弱变闷，回火爆裂减半，干式离合敲击与低频轰鸣噪声同步压低 |
 | 1.8.2 | 页面瘦身：硬件/超速/音量/提示折叠进「更多设置」默认收起；倒车改为驾驶控制区醒目大按钮（R 挡红橙高亮） |

@@ -733,7 +733,7 @@ struct ContentView: View {
                 Slider(value: $engine.volume, in: 0...1)
                 Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
             }
-            Text("低音已默认拉满：所有声浪都带 20~60Hz 次谐波 + 排气低频轰鸣，接蓝牙音响/低音炮最震。已加防爆音限幅，音量开大也不破音，但别扰民。")
+            Text("低音已默认拉满（2.0.1 再加强）：所有声浪都带 18~60Hz 次谐波 + 低八度层 + 低频共振峰 + 排气轰鸣，接蓝牙音响/低音炮最震，先听到低音再看到车。已加防爆音限幅，但别扰民。")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .padding()
