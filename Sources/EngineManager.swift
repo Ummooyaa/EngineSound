@@ -25,6 +25,14 @@ enum DriveMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+/// 1.9 加速计时状态：停车停稳自动待命，起步自动计时，冲到 35 码自动停表。
+enum AccelerationTimerState: Equatable {
+    case idle      // 未待命（行驶中 / 未点火 / 手动模式）
+    case ready     // 已停稳待命，等起步
+    case timing    // 计时中
+    case finished  // 已完成，等停车后重新待命
+}
+
 /// 车型：每种合成参数不同。
 enum VehicleType: String, CaseIterable, Identifiable {
     case v8 = "V8 肌肉"
@@ -274,6 +282,19 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var exhaustValveOpen = true       // 开=炸，关=闷
     @Published var isColdStart = false           // 冷启动高怠速暖机中
     @Published var warmupProgress: Double = 1    // 0=刚冷启动，1=暖机完成
+    // 1.9 加速计时（电瓶车版百公里：0~35 码）
+    @Published var accelTimerEnabled = true
+    @Published var accelTimerState: AccelerationTimerState = .idle
+    @Published var accelElapsed: Double = 0          // 当前/刚完成一趟的用时（秒）
+    @Published var accelLastTime: Double?            // 上一趟成绩
+    @Published var accelBestTime: Double?            // 历史最佳（持久保存）
+    @Published var accelBestDate: Date?              // 最佳成绩日期
+    @Published var accelRunCount = 0                 // 完成趟数
+    @Published var accelIsNewBest = false
+    @Published var accelStatusText = "点火停车后自动待命"
+    @Published var accelSplit10: Double?             // 0~10 码分段
+    @Published var accelSplit20: Double?             // 0~20 码分段
+    @Published var accelSplit30: Double?             // 0~30 码分段
     /// 当前目标怠速：冷启动时明显高于热车怠速，随暖机回落。
     var effectiveIdleRPM: Double { vehicle.idleRPM * (1 + 0.55 * coldFactor) }
 
@@ -314,6 +335,12 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var warmthAtStop: Double = 0
     private var lastStopDate: Date?
     private var auxAudioStopWork: DispatchWorkItem?
+    // 1.9 加速计时内部状态
+    private var accelStillTime: Double = 0       // 停稳累计时间，够 0.5 秒才待命
+    private var accelStartDate: Date?
+    private var accelPeakSpeed: Double = 0
+    private var accelPreviousSpeed: Double = 0
+    private var accelPreviousDate: Date?
 
     // 渲染线程参数
     private var renderRPM: Double = 0
@@ -398,6 +425,17 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         exhaustValveSmooth = exhaustValveOpen ? 1 : 0
         let savedLimit = UserDefaults.standard.double(forKey: "overspeedLimitKmh")
         if savedLimit >= 10 { overspeedLimitKmh = savedLimit }
+        // 1.9 加速计时：恢复开关与历史最佳
+        if UserDefaults.standard.object(forKey: "accelTimerEnabled") != nil {
+            accelTimerEnabled = UserDefaults.standard.bool(forKey: "accelTimerEnabled")
+        }
+        let savedBest = UserDefaults.standard.double(forKey: "accelBestTime")
+        if savedBest > 0 { accelBestTime = savedBest }
+        let savedLast = UserDefaults.standard.double(forKey: "accelLastTime")
+        if savedLast > 0 { accelLastTime = savedLast }
+        accelRunCount = UserDefaults.standard.integer(forKey: "accelRunCount")
+        let savedBestDate = UserDefaults.standard.double(forKey: "accelBestDate")
+        if savedBestDate > 0 { accelBestDate = Date(timeIntervalSince1970: savedBestDate) }
         setupAudio()
     }
 
@@ -422,6 +460,12 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         isStarting = true
         startTime = Date()
         gear = 1
+        // 加速计时重新待命流程（停稳 0.5 秒后自动待命）
+        accelTimerState = .idle
+        accelStillTime = 0
+        accelStartDate = nil
+        accelIsNewBest = false
+        accelStatusText = mode == .gps ? "停车停稳后自动待命" : "切到 GPS 车速模式后自动计时"
         startAudio()
         startTimer()
         if mode == .gps { startLocation() }
@@ -436,10 +480,20 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         stopDecay = true
         isOverspeed = false
         setThrottleHold(false)
+        if accelTimerState == .timing {
+            cancelAccelerationRun(reason: "熄火，本次计时作废")
+        } else if accelTimerState == .ready {
+            accelTimerState = .idle
+            accelStatusText = "点火停车后自动待命"
+        }
     }
 
     func setMode(_ newMode: DriveMode) {
         mode = newMode
+        // 加速计时只认 GPS 真实车速，手动虚拟车速不计成绩
+        if accelTimerState == .timing || accelTimerState == .ready {
+            cancelAccelerationRun(reason: newMode == .gps ? "停车停稳后自动待命" : "切到 GPS 车速模式后自动计时")
+        }
         if newMode == .gps {
             if isRunning || isStarting { startLocation() }
         } else {
@@ -469,6 +523,9 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     func setReverseManual(_ on: Bool) {
         reverseManual = on
         if !on { autoReverseDetected = false }
+        if on && accelTimerState == .timing {
+            cancelAccelerationRun(reason: "倒车，本次计时作废")
+        }
     }
 
     /// 长按油门：按住油门往上爬，松开自动回落到怠速。
@@ -533,6 +590,171 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         exhaustValveOpen = open
         renderExhaustValveOpen = open
         UserDefaults.standard.set(open, forKey: "exhaustValveOpen")
+    }
+
+    // MARK: - 1.9 加速计时（0~35 码，电瓶车版百公里）
+
+    func setAccelTimerEnabled(_ on: Bool) {
+        accelTimerEnabled = on
+        UserDefaults.standard.set(on, forKey: "accelTimerEnabled")
+        if !on {
+            cancelAccelerationRun(reason: "加速计时已关闭")
+        } else {
+            accelStatusText = mode == .gps ? "停车停稳后自动待命" : "切到 GPS 车速模式后自动计时"
+        }
+    }
+
+    /// 清除历史最佳（保留上一趟成绩和完成趟数）。
+    func resetAccelBest() {
+        accelBestTime = nil
+        accelBestDate = nil
+        accelIsNewBest = false
+        UserDefaults.standard.removeObject(forKey: "accelBestTime")
+        UserDefaults.standard.removeObject(forKey: "accelBestDate")
+    }
+
+    private func cancelAccelerationRun(reason: String) {
+        if accelTimerState == .timing {
+            accelElapsed = 0
+            accelSplit10 = nil; accelSplit20 = nil; accelSplit30 = nil
+        }
+        accelTimerState = .idle
+        accelStartDate = nil
+        accelStillTime = 0
+        accelPeakSpeed = 0
+        accelStatusText = reason
+    }
+
+    /// 穿过目标码数那一刻的用时（在上一帧与当前帧之间线性插值，比 20Hz 帧更准）。
+    private func accelCrossingElapsed(targetKmh: Double, now: Date, start: Date) -> Double {
+        if let prevDate = accelPreviousDate,
+           accelPreviousSpeed < targetKmh, speedKmh > accelPreviousSpeed {
+            let fraction = (targetKmh - accelPreviousSpeed) / (speedKmh - accelPreviousSpeed)
+            let crossing = prevDate.addingTimeInterval(now.timeIntervalSince(prevDate) * fraction)
+            return crossing.timeIntervalSince(start)
+        }
+        return now.timeIntervalSince(start)
+    }
+
+    /// 每帧（20Hz）推进加速计时。只认 GPS 模式真实车速，手动虚拟车速不计成绩。
+    private func updateAccelerationTimer(now: Date) {
+        defer {
+            accelPreviousSpeed = speedKmh
+            accelPreviousDate = now
+        }
+        guard accelTimerEnabled else { return }
+        guard mode == .gps else {
+            if accelTimerState == .timing || accelTimerState == .ready {
+                cancelAccelerationRun(reason: "切到 GPS 车速模式后自动计时")
+            }
+            return
+        }
+        guard isRunning else { return }
+        if effectiveReverse {
+            if accelTimerState == .timing {
+                cancelAccelerationRun(reason: "倒车，本次计时作废")
+            } else if accelTimerState == .ready {
+                accelTimerState = .idle
+                accelStatusText = "倒车中，停车停稳后重新待命"
+            }
+            return
+        }
+
+        switch accelTimerState {
+        case .idle, .finished:
+            // 停车停稳 0.5 秒自动待命；GPS 精度太差不待命，防室内漂移误触发
+            let gpsUsable = gpsAccuracy >= 0 && gpsAccuracy <= 35
+            if speedKmh <= 1.0 {
+                if gpsUsable {
+                    accelStillTime += 0.05
+                    if accelStillTime >= 0.5 {
+                        accelTimerState = .ready
+                        accelElapsed = 0
+                        accelSplit10 = nil; accelSplit20 = nil; accelSplit30 = nil
+                        accelIsNewBest = false
+                        accelStatusText = "已待命，起步自动开始计时"
+                    } else if accelTimerState == .idle {
+                        accelStatusText = "停稳后自动待命…"
+                    }
+                } else {
+                    accelStillTime = 0
+                    if accelTimerState == .idle {
+                        accelStatusText = "GPS 精度不足，户外信号好时自动待命"
+                    }
+                }
+            } else {
+                accelStillTime = 0
+                if accelTimerState == .idle {
+                    accelStatusText = "行驶中，停车停稳后自动待命"
+                }
+            }
+
+        case .ready:
+            // 起步判定：车速起来，或加速度计先感到推背（GPS 低速有延迟，融合车速补位）
+            let launched = speedKmh >= 1.2 || (speedKmh >= 0.6 && smoothedLongAccelG >= 0.045)
+            if launched {
+                accelTimerState = .timing
+                accelStartDate = now
+                accelPeakSpeed = speedKmh
+                accelElapsed = 0
+                accelSplit10 = nil; accelSplit20 = nil; accelSplit30 = nil
+                accelIsNewBest = false
+                accelStatusText = "计时中…冲到 35 码自动停表"
+            }
+
+        case .timing:
+            guard let start = accelStartDate else {
+                cancelAccelerationRun(reason: "计时异常，停车后重新待命")
+                return
+            }
+            accelElapsed = now.timeIntervalSince(start)
+            accelPeakSpeed = max(accelPeakSpeed, speedKmh)
+            if accelSplit10 == nil, speedKmh >= 10 {
+                accelSplit10 = accelCrossingElapsed(targetKmh: 10, now: now, start: start)
+            }
+            if accelSplit20 == nil, speedKmh >= 20 {
+                accelSplit20 = accelCrossingElapsed(targetKmh: 20, now: now, start: start)
+            }
+            if accelSplit30 == nil, speedKmh >= 30 {
+                accelSplit30 = accelCrossingElapsed(targetKmh: 30, now: now, start: start)
+            }
+            if speedKmh >= fullSpeedKmh {
+                finishAccelerationRun(now: now, start: start)
+            } else if accelElapsed > 30 {
+                cancelAccelerationRun(reason: "超过 30 秒未到 35 码，本次作废")
+            } else if accelElapsed > 1, speedKmh < 2 {
+                cancelAccelerationRun(reason: "中途停下，本次作废，停稳后重新待命")
+            } else if accelPeakSpeed > 15, speedKmh < accelPeakSpeed - 8 {
+                cancelAccelerationRun(reason: "中途明显减速，本次作废")
+            }
+        }
+    }
+
+    private func finishAccelerationRun(now: Date, start: Date) {
+        let result = accelCrossingElapsed(targetKmh: fullSpeedKmh, now: now, start: start)
+        // 太快多半是 GPS 跳变，太慢不算加速成绩，都不记录
+        guard result >= 2, result <= 30 else {
+            cancelAccelerationRun(reason: "成绩异常（GPS 跳变？），本次不记录")
+            return
+        }
+        accelElapsed = result
+        accelLastTime = result
+        accelRunCount += 1
+        accelIsNewBest = accelBestTime == nil || result < (accelBestTime ?? .infinity) - 0.001
+        if accelIsNewBest {
+            accelBestTime = result
+            accelBestDate = now
+            UserDefaults.standard.set(result, forKey: "accelBestTime")
+            UserDefaults.standard.set(now.timeIntervalSince1970, forKey: "accelBestDate")
+        }
+        UserDefaults.standard.set(result, forKey: "accelLastTime")
+        UserDefaults.standard.set(accelRunCount, forKey: "accelRunCount")
+        accelTimerState = .finished
+        accelStartDate = nil
+        accelStillTime = 0
+        accelStatusText = accelIsNewBest
+            ? "新纪录！0~35 码 \(String(format: "%.2f", result)) 秒"
+            : "完成！0~35 码 \(String(format: "%.2f", result)) 秒，停车后自动再来"
     }
 
     private func scheduleAuxAudioStopIfNeeded() {
@@ -869,6 +1091,9 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             if rpm > cap { rpm += (cap - rpm) * 0.4 }
         }
 
+        // 1.9 加速计时：起步自动开始，冲到 35 码自动停表记成绩
+        updateAccelerationTimer(now: now)
+
         // 自定义超速提醒：超设定码数哔声 + 界面红闪（手动模式虚拟车速同样触发，方便在家演示）
         isOverspeed = overspeedEnabled && speedKmh > overspeedLimitKmh && !effectiveReverse
 
@@ -1035,6 +1260,9 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             let intakeHiScale = 1 - 0.88 * hiRpm
             let flowHiScale = 1 - 0.90 * hiRpm
             let mechHiScale = 1 - 0.75 * hiRpm
+            // 1.9：用户不喜欢「莎莎」噪声声，所有噪声层（进气/机械/气流）整体再压到
+            // 原来的约三分之一，声浪以点火脉冲+排气共振+低音为主，噪声只留一点空气感。
+            let noiseScale = 0.35
             let intervals = veh.firingIntervals
             if self.firingIndex >= intervals.count { self.firingIndex = 0 }
             // 排气共振器系数（双极点共振器）：油门深时排气温度高，共振频率微升
@@ -1165,7 +1393,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 self.intakeY2 = self.intakeY1
                 self.intakeY1 = intakeY
                 let intake = intakeY * veh.intakeAmount * pow(thr, 1.5) * (0.55 + 0.45 * min(1, self.pulseEnv)) * 0.5
-                    * (0.15 + 0.85 * noiseGate) * intakeHiScale   // 1.8.1 高转退让，防海洋噪声
+                    * (0.15 + 0.85 * noiseGate) * intakeHiScale * noiseScale   // 1.8.1 高转退让 + 1.9 整体压低
                 sampleL += intake
                 sampleR += intake
                 // 机械噪声：高通嘶声随转速涨 + 气门敲击。
@@ -1173,17 +1401,17 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 // 气门敲击降幅+慢衰减（少咔哒多闷响），整体乘低速噪声门。
                 self.mechLP += 0.08 * (white - self.mechLP)
                 let mechRaw = ((white - self.mechLP) * (0.15 + 0.5 * sharpness)
-                    + self.tickEnv * white * 0.25 * (0.3 + 0.7 * noiseGate))
+                    + self.tickEnv * white * 0.10 * (0.3 + 0.7 * noiseGate))
                     * veh.mechAmount * 0.10 * (0.3 + 0.7 * sharpness)
                 self.mechSmooth += (0.25 + 0.45 * sharpness) * (mechRaw - self.mechSmooth)
-                let mech = self.mechSmooth * (0.05 + 0.95 * noiseGate) * mechHiScale   // 1.8.1 高转退让
+                let mech = self.mechSmooth * (0.05 + 0.95 * noiseGate) * mechHiScale * noiseScale   // 1.8.1 高转退让 + 1.9 整体压低
                 self.tickEnv *= 0.96
                 sampleL += mech
                 sampleR += mech
                 // 排气气流噪声（旧 noiseState 保留作气流底噪）
                 let cutoff = 0.04 + 0.25 * thr + 0.15 * sharpness
                 self.noiseState += cutoff * (white - self.noiseState)
-                let flowNoise = self.noiseState * (0.05 + 0.18 * thr) * (0.2 + 0.8 * noiseGate) * flowHiScale   // 1.8.1 高转退让
+                let flowNoise = self.noiseState * (0.05 + 0.18 * thr) * (0.2 + 0.8 * noiseGate) * flowHiScale * noiseScale   // 1.8.1 高转退让 + 1.9 整体压低
                 sampleL += flowNoise
                 sampleR += flowNoise
                 var sample = (sampleL + sampleR) / 2
@@ -1199,7 +1427,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     // 干式离合哒哒声：怠速/低油门时随机敲击
                     if Double.random(in: 0...1) < 0.0025 { self.cracklePhase = 0 }
                     if self.cracklePhase < 40 {
-                        sample += (1 - self.cracklePhase / 40) * 0.12 * (0.35 - thr) / 0.35 * Double.random(in: -1...1)
+                        // 1.9：干式离合敲击也压低，少莎莎声
+                        sample += (1 - self.cracklePhase / 40) * 0.05 * (0.35 - thr) / 0.35 * Double.random(in: -1...1)
                     }
                     self.cracklePhase += 1
                 }
@@ -1209,13 +1438,16 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 if engineSoundOn && crackle > 0.05 {
                     self.cracklePhase += 1
                     if veh == .turbo4 {
-                        // 泄压：高通感噪声嘶声，约 0.35 秒衰减
-                        let hiss = Double.random(in: -1...1) - self.noiseState
-                        sample += hiss * crackle * 0.5
+                        // 泄压阀嘶声（1.9 大幅减弱）：原来高通白噪声直出太莎莎，
+                        // 现在高频成分只留三成、混入低通气流声变闷，增益 0.5→0.18，
+                        // 只留轻轻一声「嘘」，不抢排气声浪。
+                        let hiss = (Double.random(in: -1...1) - self.noiseState) * 0.3 + self.noiseState * 0.7
+                        sample += hiss * crackle * 0.18
                     } else {
                         if Double.random(in: 0...1) < crackle * crackleBoost * 0.004 { self.cracklePhase = 0 }
                         if self.cracklePhase < 90 {
-                            sample += (1 - self.cracklePhase / 90) * min(1, crackle * crackleBoost) * Double.random(in: -0.9...0.9)
+                            // 1.9：回火爆裂幅度减半，保留放炮感、少白噪声莎莎
+                            sample += (1 - self.cracklePhase / 90) * min(1, crackle * crackleBoost) * Double.random(in: -0.45...0.45)
                         }
                     }
                 }
@@ -1238,7 +1470,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 self.rumbleState1 += 0.012 * (rumbleWhite - self.rumbleState1)
                 self.rumbleState2 += 0.012 * (self.rumbleState1 - self.rumbleState2)
                 let rumble = self.rumbleState2 * 6.0 * (0.65 + 0.8 * min(1, self.pulseEnv))
-                if engineSoundOn { sample += (subOsc * exhaustPulse + rumble * 0.5) * self.bassGainSmooth }
+                // 1.9：低频轰鸣噪声也压一点（0.5→0.3），低音主体靠次谐波振荡器
+                if engineSoundOn { sample += (subOsc * exhaustPulse + rumble * 0.3) * self.bassGainSmooth }
 
                 if reverse {
                     // 倒车哔哔：1000Hz，响 0.18s 停 0.42s，独立音量不被声浪盖住

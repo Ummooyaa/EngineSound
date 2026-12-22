@@ -28,6 +28,7 @@ struct ContentView: View {
                 header
                 gaugeCard
                 startButton
+                accelerationCard
                 controlsCard
                 vehicleCard
                 modeCard
@@ -58,7 +59,7 @@ struct ContentView: View {
                 Image(systemName: "flag.checkered")
                     .font(.title2.bold()).foregroundStyle(Racing.accent)
                 Text("声浪模拟").font(.largeTitle.bold()).foregroundStyle(.white)
-                Text("1.8.2")
+                Text("1.9")
                     .font(.caption.bold()).foregroundStyle(.white)
                     .padding(.horizontal, 8).padding(.vertical, 3)
                     .background(LinearGradient(colors: [Racing.accent, Racing.accent2],
@@ -158,6 +159,141 @@ struct ContentView: View {
         .shadow(color: (engine.isRunning ? Color.red : Color.green).opacity(0.45), radius: 12, y: 4)
     }
 
+
+    /// 1.9 加速计时：0~35 码（电瓶车版百公里），停车停稳自动待命，起步自动计时
+    private var accelerationCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "timer")
+                    .font(.title3.bold()).foregroundStyle(Racing.accent)
+                Text("加速计时 · 0~35 码").font(.headline).foregroundStyle(.white)
+                if engine.accelIsNewBest && engine.accelTimerState == .finished {
+                    Text("新纪录")
+                        .font(.caption.bold()).foregroundStyle(.black)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Color.yellow, in: Capsule())
+                }
+                Spacer()
+                Toggle("", isOn: Binding(
+                    get: { engine.accelTimerEnabled },
+                    set: { engine.setAccelTimerEnabled($0) }
+                ))
+                .labelsHidden()
+                .tint(Racing.accent)
+            }
+
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(accelDisplayTime)
+                    .font(.system(size: 54, weight: .heavy, design: .rounded).monospacedDigit())
+                    .foregroundStyle(accelTimeColor)
+                Text("秒").font(.headline.bold()).foregroundStyle(.secondary)
+                Spacer()
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(engine.accelStatusText)
+                        .font(.subheadline.bold())
+                        .foregroundStyle(accelTimeColor)
+                        .multilineTextAlignment(.trailing)
+                    Text(engine.mode == .gps ? "GPS 真实车速计成绩" : "手动模式不计成绩")
+                        .font(.caption).foregroundStyle(.white.opacity(0.55))
+                }
+            }
+
+            // 进度：当前码数 / 35
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.14)).frame(height: 10)
+                    Capsule()
+                        .fill(LinearGradient(colors: [Racing.accent, Racing.accent2],
+                                             startPoint: .leading, endPoint: .trailing))
+                        .frame(width: geo.size.width * CGFloat(min(1, max(0, engine.speedKmh / 35))), height: 10)
+                }
+            }
+            .frame(height: 10)
+            .animation(.easeOut(duration: 0.15), value: engine.speedKmh)
+
+            // 分段成绩
+            if engine.accelSplit10 != nil || engine.accelSplit20 != nil || engine.accelSplit30 != nil {
+                HStack(spacing: 12) {
+                    accelSplitView(title: "0~10 码", value: engine.accelSplit10)
+                    accelSplitView(title: "0~20 码", value: engine.accelSplit20)
+                    accelSplitView(title: "0~30 码", value: engine.accelSplit30)
+                }
+            }
+
+            HStack(spacing: 12) {
+                accelRecordView(icon: "trophy.fill", title: "历史最佳",
+                                value: engine.accelBestTime.map { String(format: "%.2f 秒", $0) } ?? "暂无",
+                                sub: engine.accelBestDate.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "冲一趟 35 码就有")
+                accelRecordView(icon: "flag.checkered", title: "上一趟",
+                                value: engine.accelLastTime.map { String(format: "%.2f 秒", $0) } ?? "暂无",
+                                sub: "已完成 \(engine.accelRunCount) 趟")
+            }
+
+            HStack {
+                Text("停车停稳自动待命，起步自动开始，冲到 35 码自动停表；中途停下或明显减速作废。骑行别看手机，安全第一。")
+                    .font(.caption).foregroundStyle(.white.opacity(0.55))
+                Spacer()
+                if engine.accelBestTime != nil {
+                    Button("清除最佳") { engine.resetAccelBest() }
+                        .font(.caption.bold())
+                        .buttonStyle(.bordered)
+                        .tint(.white.opacity(0.7))
+                }
+            }
+        }
+        .padding()
+        .racingCard()
+        .overlay {
+            if engine.accelTimerState == .ready {
+                RoundedRectangle(cornerRadius: 20).stroke(Color.green.opacity(0.7), lineWidth: 2)
+            } else if engine.accelTimerState == .timing {
+                RoundedRectangle(cornerRadius: 20).stroke(Racing.accent.opacity(0.8), lineWidth: 2)
+            }
+        }
+    }
+
+    private var accelDisplayTime: String {
+        switch engine.accelTimerState {
+        case .timing, .finished:
+            return String(format: "%.2f", engine.accelElapsed)
+        case .ready:
+            return "0.00"
+        case .idle:
+            return engine.accelLastTime.map { String(format: "%.2f", $0) } ?? "0.00"
+        }
+    }
+
+    private var accelTimeColor: Color {
+        switch engine.accelTimerState {
+        case .ready: return .green
+        case .timing: return Racing.accent
+        case .finished: return engine.accelIsNewBest ? .yellow : .green
+        case .idle: return .white
+        }
+    }
+
+    private func accelSplitView(title: String, value: Double?) -> some View {
+        VStack(spacing: 2) {
+            Text(value.map { String(format: "%.2f", $0) } ?? "—")
+                .font(.headline.monospacedDigit()).foregroundStyle(.white)
+            Text(title).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+        .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func accelRecordView(icon: String, title: String, value: String, sub: String) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: icon).font(.title3).foregroundStyle(.yellow)
+            Text(value).font(.headline.monospacedDigit()).foregroundStyle(.white)
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(sub).font(.caption2).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+        .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+    }
 
     /// 1.8 驾驶控制：喇叭 / 转向灯 / 排气阀门
     private var controlsCard: some View {
