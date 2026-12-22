@@ -191,6 +191,14 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var beepTime: Double = 0
     private var overspeedBeepTime: Double = 0
     private var trackPhase: Double = 0
+    // 1.4.1 低音拉满（默认全开，不是单独模式）：次谐波 + 排气低频轰鸣
+    private var subPhase: Double = 0
+    private var subFreqSmooth: Double = 30
+    private var bassGainSmooth: Double = 0
+    private var rumbleState1: Double = 0
+    private var rumbleState2: Double = 0
+    private var dcPrevIn: Double = 0
+    private var dcPrevOut: Double = 0
 
     override init() {
         super.init()
@@ -784,21 +792,39 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             }
 
             let loadGain = 0.35 + 0.65 * thr
-            var amp = 0.5 * vol * loadGain * (1 + 0.3 * abs(lean) + 0.2 * max(0, gradeLoad))
+            // 主声浪略让位，给拉满的低音留动态余量，防爆音
+            var amp = 0.5 * vol * loadGain * (1 + 0.3 * abs(lean) + 0.2 * max(0, gradeLoad)) * 0.85
 
             // 电车 AVAS：低速明显，20~30km/h 淡出，高速消失；静止不响
             var evFreq = 0.0
+            var evFade = 1.0
             if veh == .ev {
-                let fade: Double
-                if speed < 0.5 { fade = 0 }
-                else if speed < 20 { fade = min(1, speed / 3) }
-                else if speed < 30 { fade = 1 - (speed - 20) / 10 }
-                else { fade = 0 }
-                amp = 0.45 * vol * fade
+                if speed < 0.5 { evFade = 0 }
+                else if speed < 20 { evFade = min(1, speed / 3) }
+                else if speed < 30 { evFade = 1 - (speed - 20) / 10 }
+                else { evFade = 0 }
+                amp = 0.45 * vol * evFade
                 evFreq = 90 + speed * 14    // 音高随车速升，提醒路人
             }
 
             let baseFreq = veh == .ev ? evFreq : rpmNow / 60.0 * veh.firingK
+
+            // 低音拉满：所有含低音成分的声浪默认全开（不是单独模式，无开关）。
+            // 次谐波层频率压进 20~60Hz：怠速约 26~32Hz 沉底，高转爬到约 60Hz 不糊成一片。
+            let bassWeight: Double
+            switch veh {
+            case .v8, .propeller, .jet: bassWeight = 1.0
+            case .tank, .tractor: bassWeight = 1.1
+            case .turbo4, .tricycle: bassWeight = 0.95
+            case .v12: bassWeight = 0.9
+            case .motorcycle: bassWeight = 0.85
+            case .ev: bassWeight = 0.7
+            }
+            let subFreq = 20 + 40 * (1 - exp(-max(0, baseFreq) / 80))
+            // 怠速就有沉底轰鸣，油门越深低音越猛；电车低音随 AVAS 一起淡出，倒车收一点
+            var bassTargetGain = 0.62 * bassWeight * (0.55 + 0.85 * thr) * vol
+            if veh == .ev { bassTargetGain *= evFade }
+            if reverse { bassTargetGain *= 0.65 }
             // 涡轮哨频率：随转速和油门升
             let turboFreq = 1200 + sharpness * 2600 + thr * 600
 
@@ -868,6 +894,22 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     }
                 }
                 sample = tanh(sample * amp * 1.6)
+
+                // 次谐波低频层（20~60Hz）+ 排气低频轰鸣：频率/增益平滑跟随，防咔哒声
+                self.subFreqSmooth += (subFreq - self.subFreqSmooth) * 0.001
+                self.bassGainSmooth += (bassTargetGain - self.bassGainSmooth) * 0.0006
+                self.subPhase += 2 * .pi * self.subFreqSmooth / sampleRate
+                if self.subPhase > 2 * .pi * 1000 { self.subPhase.formTruncatingRemainder(dividingBy: 2 * .pi) }
+                // 基波沉底 + 二/三次谐波让小音响也听得见低音轮廓；爆燃脉冲调制出排气一顿一顿的轰鸣感
+                let subOsc = (sin(self.subPhase) + 0.38 * sin(self.subPhase * 2) + 0.14 * sin(self.subPhase * 3)) / 1.15
+                let exhaustPulse = 0.82 + 0.18 * sin(self.phase)
+                // 双级低通噪声 = 排气低频轰鸣（约 70Hz 以下），随爆燃脉冲起伏
+                let rumbleWhite = Double.random(in: -1...1)
+                self.rumbleState1 += 0.012 * (rumbleWhite - self.rumbleState1)
+                self.rumbleState2 += 0.012 * (self.rumbleState1 - self.rumbleState2)
+                let rumble = self.rumbleState2 * 6.0 * (0.65 + 0.55 * max(0, sin(self.phase)))
+                sample += (subOsc * exhaustPulse + rumble * 0.5) * self.bassGainSmooth
+
                 if reverse {
                     // 倒车哔哔：1000Hz，响 0.18s 停 0.42s，独立音量不被声浪盖住
                     self.beepTime += 1 / sampleRate
@@ -891,12 +933,18 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 self.phase += 2 * .pi * baseFreq / sampleRate
                 if self.phase > 2 * .pi * 1000 { self.phase.formTruncatingRemainder(dividingBy: 2 * .pi) }
 
+                // 直流阻断（约 7Hz 高通）：清掉低频轰鸣的直流漂移，不吃 20Hz 低音
+                let dcOut = sample - self.dcPrevIn + 0.999 * self.dcPrevOut
+                self.dcPrevIn = sample
+                self.dcPrevOut = dcOut
+
                 // 压弯声像偏移：往哪边倾，声音往哪边偏
+                // 防爆音软限幅：每声道天花板 0.96，低音拉满 + 哔声叠加也不破音、不削波
                 for (idx, buffer) in abl.enumerated() {
                     if let data = buffer.mData {
                         let ptr = data.assumingMemoryBound(to: Float.self)
                         let pan = idx == 0 ? 1 - 0.3 * lean : 1 + 0.3 * lean
-                        ptr[frame] = Float(sample * pan)
+                        ptr[frame] = Float(0.96 * tanh(dcOut * pan / 0.96))
                     }
                 }
             }
