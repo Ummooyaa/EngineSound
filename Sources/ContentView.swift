@@ -27,7 +27,7 @@ struct ContentView: View {
     private var header: some View {
         VStack(spacing: 4) {
             Text("声浪模拟").font(.largeTitle.bold())
-            Text("Engine Sound · 时速 0~50 直接拉满声浪")
+            Text("Engine Sound · 时速 0~35 直接拉满声浪")
                 .font(.subheadline).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
@@ -149,7 +149,7 @@ struct ContentView: View {
             }
             .pickerStyle(.segmented)
             Text(engine.mode == .gps
-                 ? "骑电瓶车用：时速 0~50 直接映射转速，50 码拉满红线，无换挡。加速更炸，收油回火。电车提示音低速响、超过 30 码自动消失。"
+                 ? "骑电瓶车用：时速 0~35 直接映射转速，35 码拉满红线，无换挡。加速更炸，收油回火。电车提示音低速响、超过 30 码自动消失。"
                  : "在家演示：拖油门滑杆轰油门。开了换挡音效才会升挡掉转。")
                 .font(.footnote).foregroundStyle(.secondary)
         }
@@ -324,7 +324,7 @@ struct ContentView: View {
     private var tipsCard: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("使用提示").font(.headline)
-            Text("• 先点火，再骑行；声浪随时速升降，50 码拉满。\n• 支持后台播放，锁屏也能响；GPS 模式请允许定位。\n• 接蓝牙音响/车载音响低频更震，手机喇叭效果有限。\n• 注意音量，别扰民；骑行时别看手机，安全第一。\n• 倒车先开倒车开关，哔哔声提醒路人。")
+            Text("• 先点火，再骑行；声浪随时速升降，35 码拉满。\n• 支持后台播放，锁屏也能响；GPS 模式请允许定位。\n• 接蓝牙音响/车载音响低频更震，手机喇叭效果有限。\n• 注意音量，别扰民；骑行时别看手机，安全第一。\n• 倒车先开倒车开关，哔哔声提醒路人。")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

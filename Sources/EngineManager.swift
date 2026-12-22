@@ -18,11 +18,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
     case motorcycle = "摩托车"
     case turbo4 = "涡轮四缸"
     case ev = "电车提示音"
-    case propeller = "螺旋桨飞机"
-    case jet = "喷气飞机"
-    case tank = "坦克"
-    case tractor = "拖拉机"
-    case tricycle = "三轮车"
     var id: String { rawValue }
 
     var subtitle: String {
@@ -32,11 +27,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .motorcycle: return "万转咆哮，仿赛摩托"
         case .turbo4: return "涡轮哨声 + 泄压阀"
         case .ev: return "低速科幻嗡嗡，高速消失（AVAS）"
-        case .propeller: return "活塞轰鸣 + 螺旋桨切风"
-        case .jet: return "涡轮尖啸 + 喷气呼啸"
-        case .tank: return "柴油低吼 + 履带哐当"
-        case .tractor: return "单缸突突突，经典拖拉机"
-        case .tricycle: return "单缸哒哒响，载货三轮"
         }
     }
     var icon: String {
@@ -46,11 +36,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .motorcycle: return "motorcycle.fill"
         case .turbo4: return "wind"
         case .ev: return "bolt.car.fill"
-        case .propeller: return "fanblades.fill"
-        case .jet: return "airplane.departure"
-        case .tank: return "shield.fill"
-        case .tractor: return "truck.pickup.fill"
-        case .tricycle: return "bicycle"
         }
     }
     var idleRPM: Double {
@@ -60,11 +45,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .motorcycle: return 1400
         case .turbo4: return 850
         case .ev: return 0
-        case .propeller: return 600
-        case .jet: return 1200
-        case .tank: return 500
-        case .tractor: return 450
-        case .tricycle: return 900
         }
     }
     var redlineRPM: Double {
@@ -74,11 +54,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .motorcycle: return 14000
         case .turbo4: return 7000
         case .ev: return 3000   // 电车用等效转速显示音高
-        case .propeller: return 2700
-        case .jet: return 12000
-        case .tank: return 2200
-        case .tractor: return 1800
-        case .tricycle: return 4500
         }
     }
     /// 基频倍率：baseFreq = rpm/60 * k
@@ -89,16 +64,11 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .motorcycle: return 2.0
         case .turbo4: return 2.0
         case .ev: return 0
-        case .propeller: return 2.0    // 桨叶通过频率感
-        case .jet: return 0.5          // 低频轰鸣底，尖啸单独合成
-        case .tank: return 1.5
-        case .tractor: return 0.5      // 单缸四冲程：两转一爆
-        case .tricycle: return 1.0
         }
     }
 }
 
-/// 声浪模拟核心：电瓶车没有换挡，GPS 时速 0~50km/h 直接映射转速/声浪强度。
+/// 声浪模拟核心：电瓶车没有换挡，GPS 时速 0~35km/h 直接映射转速/声浪强度。
 /// 换挡只作音效可选开关（默认关）。手动油门模式保留。
 final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var isRunning = false
@@ -136,8 +106,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var torchReverseEnabled = false    // 闪光灯倒车闪烁（可选，默认关）
     @Published var hardwareStatusText = "点火后开始识别硬件"
 
-    /// 电瓶车最高约 50 码，时速映射按 0~50 拉满
-    private let fullSpeedKmh = 50.0
+    /// 时速映射按 0~35 拉满（35 码拉满红线）
+    private let fullSpeedKmh = 35.0
 
     private let locationManager = CLLocationManager()
     private let motionManager = CMMotionManager()
@@ -190,7 +160,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var cracklePhase: Double = 0
     private var beepTime: Double = 0
     private var overspeedBeepTime: Double = 0
-    private var trackPhase: Double = 0
     // 1.4.1 低音拉满（默认全开，不是单独模式）：次谐波 + 排气低频轰鸣
     private var subPhase: Double = 0
     private var subFreqSmooth: Double = 30
@@ -625,7 +594,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         syncRender()
     }
 
-    /// GPS：时速 0~50 直接映射转速，50 码拉满红线。无换挡（可选音效除外）。
+    /// GPS：时速 0~35 直接映射转速，35 码拉满红线。无换挡（可选音效除外）。
     private func updateFromGPS() {
         let speed = speedKmh
         let ratio = min(1, max(0, speed / fullSpeedKmh))
@@ -656,9 +625,9 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         var targetRPM: Double
         if shiftEffectEnabled && vehicle != .ev && !effectiveReverse {
             // 可选换挡音效：5 个虚拟挡位区间，区间内转速爬升、跨区间掉转
-            let band = min(4, Int(speed / 10))          // 每 10km/h 一挡
+            let band = min(4, Int(speed / 7))           // 每 7km/h 一挡，35 码五挡
             gear = band + 1
-            let inBand = (speed - Double(band) * 10) / 10
+            let inBand = (speed - Double(band) * 7) / 7
             let base = idle + Double(band) * (redline - idle) * 0.08
             targetRPM = speed < 1 ? idle : base + inBand * (redline - base) * 0.92
         } else {
@@ -698,7 +667,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             gear = 1
         }
         if renderCrackle > 0 { renderCrackle = max(0, renderCrackle - 0.04) }
-        // 虚拟车速 0~50 与油门联动（电车提示音靠它淡出）
+        // 虚拟车速 0~35 与油门联动（电车提示音靠它淡出）
         speedKmh = throttle * fullSpeedKmh
         let rate = targetRPM < rpm ? 0.18 : 0.12
         rpm += (targetRPM - rpm) * rate
@@ -774,21 +743,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             case .ev:
                 harmonics = []   // 电车单独合成
                 noiseAmount = 0
-            case .propeller:
-                harmonics = [(0.5, 0.5), (1, 1), (2, 0.7), (3, 0.45), (4, 0.3 + 0.25 * sharpness), (6, 0.15 + 0.2 * sharpness)]
-                noiseAmount = 0.25 + 0.6 * thr   // 桨风
-            case .jet:
-                harmonics = [(1, 0.35), (2, 0.2)]   // 低轰底，主体是噪声呼啸+涡轮尖啸
-                noiseAmount = 0.5 + 0.9 * thr
-            case .tank:
-                harmonics = [(0.5, 0.7), (1, 1), (2, 0.55), (3, 0.3), (4, 0.18 + 0.15 * sharpness)]
-                noiseAmount = 0.2 + 0.5 * thr
-            case .tractor:
-                harmonics = [(1, 1), (2, 0.6), (3, 0.4), (4, 0.25), (6, 0.15)]
-                noiseAmount = 0.15 + 0.4 * thr
-            case .tricycle:
-                harmonics = [(0.5, 0.35), (1, 1), (2, 0.65), (3, 0.4 + 0.2 * sharpness), (4, 0.22 + 0.2 * sharpness)]
-                noiseAmount = 0.18 + 0.5 * thr
             }
 
             let loadGain = 0.35 + 0.65 * thr
@@ -813,9 +767,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             // 次谐波层频率压进 20~60Hz：怠速约 26~32Hz 沉底，高转爬到约 60Hz 不糊成一片。
             let bassWeight: Double
             switch veh {
-            case .v8, .propeller, .jet: bassWeight = 1.0
-            case .tank, .tractor: bassWeight = 1.1
-            case .turbo4, .tricycle: bassWeight = 0.95
+            case .v8: bassWeight = 1.0
+            case .turbo4: bassWeight = 0.95
             case .v12: bassWeight = 0.9
             case .motorcycle: bassWeight = 0.85
             case .ev: bassWeight = 0.7
@@ -854,32 +807,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                         self.phase2 += 2 * .pi * turboFreq / sampleRate
                         if self.phase2 > 2 * .pi * 1000 { self.phase2.formTruncatingRemainder(dividingBy: 2 * .pi) }
                     }
-                    // 车型特征塑形
-                    switch veh {
-                    case .propeller:
-                        // 桨叶切风：幅度调制
-                        sample *= 0.75 + 0.45 * sin(self.phase)
-                    case .jet:
-                        // 涡轮尖啸：高频正弦随转速升
-                        sample += sin(self.phase2) * (0.06 + 0.16 * sharpness) * (0.4 + thr)
-                        self.phase2 += 2 * .pi * (700 + sharpness * 3200) / sampleRate
-                        if self.phase2 > 2 * .pi * 1000 { self.phase2.formTruncatingRemainder(dividingBy: 2 * .pi) }
-                    case .tank:
-                        // 履带哐当：随车速的金属敲击
-                        self.trackPhase += (2 + speed * 0.55) / sampleRate
-                        if self.trackPhase >= 1 {
-                            self.trackPhase -= 1
-                            sample += Double.random(in: -0.7...0.7) * (0.25 + 0.5 * thr)
-                        }
-                    case .tractor, .tricycle:
-                        // 单缸突突：爆燃脉冲门控，怠速一顿一顿
-                        let pulse = pow(max(0, sin(self.phase)), veh == .tractor ? 3 : 2)
-                        sample = sample * (0.25 + 0.95 * pulse) + self.noiseState * pulse * 0.35
-                    default:
-                        break
-                    }
                     // 回火（油车）/ 泄压阀（涡轮）：随机爆裂 / 嘶嘶泄压
-                    if crackle > 0.05 && veh != .jet && veh != .propeller {
+                    if crackle > 0.05 {
                         self.cracklePhase += 1
                         if veh == .turbo4 {
                             // 泄压：高通感噪声嘶声，约 0.35 秒衰减
