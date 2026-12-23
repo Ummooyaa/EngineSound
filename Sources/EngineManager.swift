@@ -169,15 +169,15 @@ enum VehicleType: String, CaseIterable, Identifiable {
     /// 转速升高时基频穿过这些共振峰，音色随之变化——这是真车听感的关键。
     var exhaustResonances: [(Double, Double, Double)] {
         switch self {
-        case .v8: return [(48, 6, 1.0), (96, 5, 0.8), (190, 4, 0.5), (380, 3, 0.3)]
-        case .v12: return [(90, 6, 1.0), (180, 5, 0.8), (360, 4, 0.5), (720, 3, 0.3)]
-        case .motorcycle: return [(120, 6, 1.0), (240, 5, 0.8), (480, 4, 0.5), (960, 3, 0.3)]
+        case .v8: return [(48, 6, 1.0), (96, 5, 0.8), (190, 4, 0.5), (380, 3, 0.15)]
+        case .v12: return [(90, 6, 1.0), (180, 5, 0.8), (360, 4, 0.5), (720, 3, 0.15)]
+        case .motorcycle: return [(120, 6, 1.0), (240, 5, 0.8), (480, 4, 0.5), (960, 3, 0.15)]
         case .turbo4: return [(70, 6, 1.0), (140, 5, 0.8), (280, 4, 0.5), (560, 3, 0.3)]
-        case .lamboV10: return [(100, 6, 1.0), (200, 5, 0.8), (400, 4, 0.5), (800, 3, 0.3)]
-        case .maseratiV8: return [(55, 6, 1.0), (110, 5, 0.8), (220, 4, 0.5), (440, 3, 0.3)]
-        case .ferrariV12: return [(95, 6, 1.0), (190, 5, 0.8), (380, 4, 0.5), (760, 3, 0.3)]
+        case .lamboV10: return [(100, 6, 1.0), (200, 5, 0.8), (400, 4, 0.5), (800, 3, 0.15)]
+        case .maseratiV8: return [(55, 6, 1.0), (110, 5, 0.8), (220, 4, 0.5), (440, 3, 0.15)]
+        case .ferrariV12: return [(95, 6, 1.0), (190, 5, 0.8), (380, 4, 0.5), (760, 3, 0.15)]
         case .porscheFlat6: return [(80, 6, 1.0), (160, 5, 0.8), (320, 4, 0.5), (640, 3, 0.3)]
-        case .hellcat: return [(45, 6, 1.0), (90, 5, 0.8), (180, 4, 0.5), (360, 3, 0.3)]
+        case .hellcat: return [(45, 6, 1.0), (90, 5, 0.8), (180, 4, 0.5), (360, 3, 0.15)]
         case .harley: return [(50, 6, 1.0), (100, 5, 0.8), (200, 4, 0.5), (400, 3, 0.3)]
         case .kawasaki: return [(130, 6, 1.0), (260, 5, 0.8), (520, 4, 0.5), (1040, 3, 0.3)]
         case .ducati: return [(65, 6, 1.0), (130, 5, 0.8), (260, 4, 0.5), (520, 3, 0.3)]
@@ -186,15 +186,15 @@ enum VehicleType: String, CaseIterable, Identifiable {
     /// 消音器低通基频：涡轮车最闷，摩托/超跑最通透
     var mufflerBaseHz: Double {
         switch self {
-        case .v8: return 900
-        case .v12: return 1400
-        case .motorcycle: return 1800
+        case .v8: return 650
+        case .v12: return 900
+        case .motorcycle: return 1100
         case .turbo4: return 700
-        case .lamboV10: return 1600
-        case .maseratiV8: return 1000
-        case .ferrariV12: return 1500
+        case .lamboV10: return 1000
+        case .maseratiV8: return 700
+        case .ferrariV12: return 950
         case .porscheFlat6: return 1100
-        case .hellcat: return 850
+        case .hellcat: return 620
         case .harley: return 800
         case .kawasaki: return 1900
         case .ducati: return 1200
@@ -229,15 +229,15 @@ enum VehicleType: String, CaseIterable, Identifiable {
     /// 排气脉冲宽度（毫秒）：大排量低转脉冲宽厚，高转小排量脉冲尖锐
     var pulseTauMs: Double {
         switch self {
-        case .v8: return 3.2
-        case .v12: return 2.2
-        case .motorcycle: return 1.8
+        case .v8: return 4.2
+        case .v12: return 3.2
+        case .motorcycle: return 2.8
         case .turbo4: return 2.6
-        case .lamboV10: return 2.0
-        case .maseratiV8: return 2.8
-        case .ferrariV12: return 1.9
+        case .lamboV10: return 3.0
+        case .maseratiV8: return 3.8
+        case .ferrariV12: return 3.0
         case .porscheFlat6: return 2.4
-        case .hellcat: return 3.4
+        case .hellcat: return 4.4
         case .harley: return 4.0
         case .kawasaki: return 1.6
         case .ducati: return 2.8
@@ -246,7 +246,9 @@ enum VehicleType: String, CaseIterable, Identifiable {
     /// 输出增益平衡（脉冲密的车型单脉冲能量小，补回来）
     var outputGain: Double {
         switch self {
-        case .v12, .ferrariV12, .lamboV10, .kawasaki: return 1.4
+        case .kawasaki: return 1.4
+        case .v12, .ferrariV12, .lamboV10: return 1.05
+        case .motorcycle: return 0.8
         case .harley, .ducati: return 0.8
         default: return 1.0
         }
@@ -1407,6 +1409,11 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             // 2.0.2 防滋：连音响听仍滋滋响且音量越大越响，确认是信号本身的高频滋声/
             // 失真（不是小喇叭破音）。噪声层再压到 0.16，只留极淡的空气感。
             let noiseScale = 0.0   // 2.0.4 噪声层全关排查滋源（进气/机械/气流）
+            // 2.0.5：用户反馈带“缸”字车型已改善，其余车型仍滋。
+            // 其余车型（V8/V12/摩托/兰博/玛莎/法拉利/地狱猫）再降脉冲与高频、强低通、留余量。
+            let isCylinderNamed = (veh == .turbo4 || veh == .porscheFlat6 || veh == .harley || veh == .kawasaki || veh == .ducati)
+            let deFizz = isCylinderNamed ? 1.0 : 0.60
+            let mufflerCap = isCylinderNamed ? 7000.0 : 2400.0
             let intervals = veh.firingIntervals
             if self.firingIndex >= intervals.count { self.firingIndex = 0 }
             // 排气共振器系数（双极点共振器）：油门深时排气温度高，共振频率微升
@@ -1430,7 +1437,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             // 消音器低通：收油闷、全油门通透
             // 低速消音器更闷（真车低速排气本就闷），压掉共振峰高频滋滋成分
             // 排气阀门：开=截止频率抬高更通透炸裂，关=压低更闷；冷启动排气更生硬粗糙
-            let mufflerCutoff = min(7000, max(280, veh.mufflerBaseHz * (0.5 + thr * 1.8 + sharpness)
+            let mufflerCutoff = min(mufflerCap, max(280, veh.mufflerBaseHz * (0.5 + thr * 1.8 + sharpness)
                 * (0.6 + 0.4 * noiseGate) * (0.42 + 0.95 * valve) * (1 + 0.22 * cold)))
             let mufflerA = 1 - exp(-2 * Double.pi * mufflerCutoff / sampleRate)
             // 排气脉冲衰减：油门越深缸压越高，脉冲越尖锐。
@@ -1443,7 +1450,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             // 2.0.2 防滋：共振器在怠速/低转与点火频率重合时会大幅堆积（原型验算
             // 怠速主声浪 RMS 远超预期），把后面的 tanh 压进深度饱和、生成一串
             // 高频谐波就是滋声。脉冲归一化 0.25→0.16，先把激励电平降下来。
-            let pulseNorm = 0.16 * veh.outputGain / pow(max(0.5, firingRate / 50), 0.32)
+            let pulseNorm = 0.16 * deFizz * veh.outputGain / pow(max(0.5, firingRate / 50), 0.32)
             // 进气共振（约 650Hz 节气门/空滤共振）
             let intakeR = exp(-Double.pi * (650 / 1.2) / sampleRate)
             let intakeC1 = 2 * intakeR * cos(2 * Double.pi * 650 / sampleRate)
@@ -1482,7 +1489,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             // 一半时间 |x|>0.96），低音每周期被削波生成高频谐波=滋滋响，
             // 音量越大削得越狠。增益回落到 0.58，低音主体仍在（能量占比约
             // 96%），但给限幅留出余量，不再靠削波出声。
-            var bassTargetGain = 0.42 * bassWeight * (0.60 + 0.90 * thr) * vol * (0.68 + 0.48 * valve)   // 2.0.4 修复注释吃掉乘法；低音靠60~150Hz谐波，留余量
+            var bassTargetGain = 0.42 * (isCylinderNamed ? 1.0 : 0.85) * bassWeight * (0.60 + 0.90 * thr) * vol * (0.68 + 0.48 * valve)   // 2.0.4 修复注释吃掉乘法；低音靠60~150Hz谐波，留余量
             if reverse { bassTargetGain *= 0.65 }
             if !engineSoundOn { bassTargetGain = 0 }
             // 涡轮哨频率：随转速和油门升
@@ -1511,10 +1518,10 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 // 激励低通高转也不再放到 0.62（边沿太陡，谐波折回可听区成滋声），
                 // 上限 0.36，点火脉冲的基频/低次谐波不受影响。
                 let rawExcitation = self.pulseEnv
-                    + (self.pulseEnv - self.prevPulseEnv) * (0.08 + 0.14 * thr) * (0.25 + 0.75 * noiseGate)   // 2.0.4 微分边沿减半并恢复噪声门乘法
+                    + (self.pulseEnv - self.prevPulseEnv) * (0.08 + 0.14 * thr) * deFizz * (0.25 + 0.75 * noiseGate)   // 2.0.4 微分边沿减半并恢复噪声门乘法
                 self.prevPulseEnv = self.pulseEnv
                 self.pulseEnv *= pulseDecay
-                self.excLP += (0.08 + 0.18 * sharpness) * (rawExcitation - self.excLP)   // 2.0.4 修复注释吃掉乘法：此前每样本固定累加，激励无限爬升=滋声主因
+                self.excLP += (isCylinderNamed ? (0.08 + 0.18 * sharpness) : (0.045 + 0.09 * sharpness)) * (rawExcitation - self.excLP)   // 2.0.4 修复注释吃掉乘法：此前每样本固定累加，激励无限爬升=滋声主因
                 let excitation = self.excLP
                 // 排气管共振峰并联（左右声道微失谐 + 缸组交替声像）
                 var exhaustL = 0.0
@@ -1549,10 +1556,10 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 // 高次谐波+混叠直达输出，是高转滋声的主力。加双级低通
                 // （截止 2400Hz 起、随转速升到约 5000Hz）：V12 红线基频约
                 // 900Hz、三四次谐波的尖叫保留，6kHz 以上滋声砍掉。
-                let directCutoff = 900 + 900 * sharpness   // 2.0.4 直达层截止0.9~1.8kHz
+                let directCutoff = isCylinderNamed ? (900 + 900 * sharpness) : (600 + 600 * sharpness)   // 2.0.4 直达层截止0.9~1.8kHz
                 let directA = 1 - exp(-2 * Double.pi * directCutoff / sampleRate)
                 let directRaw = (excitation - self.pulseMeanLP)
-                    * (0.005 + 0.30 * pow(sharpness, 1.5)) * veh.outputGain * 0.05   // 2.0.4 直达脉冲层近乎关掉
+                    * (0.005 + 0.30 * pow(sharpness, 1.5)) * veh.outputGain * 0.05 * deFizz   // 2.0.4 直达脉冲层近乎关掉
                 self.directLP1 += directA * (directRaw - self.directLP1)
                 self.directLP2 += directA * (self.directLP1 - self.directLP2)
                 sampleL += self.directLP2
@@ -1590,7 +1597,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 if engineSoundOn && (veh == .turbo4 || veh == .hellcat) {
                     // 涡轮哨声 / 地狱猫机械增压啸叫（更高更尖，随油门涨）
                     let whineFreq = veh == .hellcat ? 900 + sharpness * 3400 + thr * 900 : turboFreq
-                    let whineGain = veh == .hellcat ? 0.02 : 0.015   // 2.0.4 啸叫再降
+                    let whineGain = veh == .hellcat ? 0.010 : 0.008   // 2.0.4 啸叫再降
                     sample += sin(self.phase2) * whineGain * thr * (0.4 + sharpness)
                     self.phase2 += 2 * .pi * whineFreq / sampleRate
                     if self.phase2 > 2 * .pi * 1000 { self.phase2.formTruncatingRemainder(dividingBy: 2 * .pi) }
@@ -1619,7 +1626,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                         if Double.random(in: 0...1) < crackle * crackleBoost * 0.004 { self.cracklePhase = 0 }
                         if self.cracklePhase < 55 {
                             // 1.9 幅度减半；2.0.2 再减半并缩短，白噪声爆裂是滋声源之一
-                            sample += (1 - self.cracklePhase / 55) * min(1, crackle * crackleBoost) * Double.random(in: -0.03...0.03)   // 2.0.4 回火白噪声大幅降低
+                            sample += (1 - self.cracklePhase / 55) * min(1, crackle * crackleBoost) * Double.random(in: -0.015...0.015)   // 2.0.4 回火白噪声大幅降低
                         }
                     }
                 }
@@ -1627,8 +1634,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 let monoExtra = sample - (sampleL + sampleR) / 2
                 // 2.0.2 防滋：主声浪 tanh 驱动 1.6→1.3，少生成饱和谐波
                 self.ampSmooth += (amp - self.ampSmooth) * 0.0015   // 2.0.3 增益逐样本平滑
-                sampleL = tanh((sampleL + monoExtra) * self.ampSmooth * 0.70)   // 2.0.4 tanh驱动再降，少饱和谐波
-                sampleR = tanh((sampleR + monoExtra) * self.ampSmooth * 0.70)
+                sampleL = tanh((sampleL + monoExtra) * self.ampSmooth * (isCylinderNamed ? 0.70 : 0.55))
+                sampleR = tanh((sampleR + monoExtra) * self.ampSmooth * (isCylinderNamed ? 0.70 : 0.55))
                 sample = (sampleL + sampleR) / 2
 
                 // 次谐波低频层（18~60Hz）+ 低八度层 + 排气低频轰鸣：
@@ -1743,7 +1750,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 // ② 主增益 0.85 留余量 + 限幅天花板 0.96→0.88 平滑限幅：
                 //    旧版满音量时限幅前峰值达 2.5 以上、一半时间在削波区，
                 //    低音每周期被削出高频谐波，音量越大滋得越响——这是主因。
-                let fizzCutoff = 1400 + 1000 * sharpness   // 2.0.4 主输出强低通1.4~2.4kHz三级
+                let fizzCutoff = isCylinderNamed ? (1400 + 1000 * sharpness) : (900 + 700 * sharpness)   // 2.0.4 主输出强低通1.4~2.4kHz三级
                 let fizzA = 1 - exp(-2 * Double.pi * fizzCutoff / sampleRate)
                 self.fizzLP1 += fizzA * (dcOutL - self.fizzLP1)
                 self.fizzLP2 += fizzA * (self.fizzLP1 - self.fizzLP2)
@@ -1757,7 +1764,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                         let ptr = data.assumingMemoryBound(to: Float.self)
                         let pan = idx == 0 ? 1 - 0.3 * lean : 1 + 0.3 * lean
                         let cleaned = idx == 0 ? self.fizzLP3 : self.fizzLP3R
-                        ptr[frame] = Float(0.75 * tanh(cleaned * pan * 0.55 / 0.75))   // 2.0.4 主增益0.55天花板0.75，留足余量；小声把音响开大
+                        ptr[frame] = Float((isCylinderNamed ? 0.75 : 0.70) * tanh(cleaned * pan * (isCylinderNamed ? 0.55 : 0.45) / (isCylinderNamed ? 0.75 : 0.70)))   // 2.0.4 主增益0.55天花板0.75，留足余量；小声把音响开大
                     }
                 }
             }
