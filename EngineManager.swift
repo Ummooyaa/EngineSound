@@ -1553,7 +1553,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 let directCutoff = 2400 + 2600 * sharpness
                 let directA = 1 - exp(-2 * Double.pi * directCutoff / sampleRate)
                 let directRaw = (excitation - self.pulseMeanLP)
-                    * (0.005 + 0.30 * pow(sharpness, 1.5)) * veh.outputGain
+                    * (0.005 + 0.30 * pow(sharpness, 1.5)) * veh.outputGain * 0.0   // 测试：关掉直达脉冲层
                 self.directLP1 += directA * (directRaw - self.directLP1)
                 self.directLP2 += directA * (self.directLP1 - self.directLP2)
                 sampleL += self.directLP2
@@ -1632,8 +1632,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 let monoExtra = sample - (sampleL + sampleR) / 2
                 // 2.0.2 防滋：主声浪 tanh 驱动 1.6→1.3，少生成饱和谐波
                 self.ampSmooth += (amp - self.ampSmooth) * 0.002   // 消除音量阶跃产生的杂音
-                sampleL = tanh((sampleL + monoExtra) * self.ampSmooth * 1.3)
-                sampleR = tanh((sampleR + monoExtra) * self.ampSmooth * 1.3)
+                sampleL = tanh((sampleL + monoExtra) * self.ampSmooth * 0.9)
+                sampleR = tanh((sampleR + monoExtra) * self.ampSmooth * 0.9)
                 sample = (sampleL + sampleR) / 2
 
                 // 次谐波低频层（18~60Hz）+ 低八度层 + 排气低频轰鸣：
@@ -1749,7 +1749,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 //    旧版满音量时限幅前峰值达 2.5 以上、一半时间在削波区，
                 //    低音每周期被削出高频谐波，音量越大滋得越响——这是主因。
                 let fizzCutoff = 4800 + 2200 * sharpness
-                let fizzA = 1 - exp(-2 * Double.pi * fizzCutoff / sampleRate)
+                let fizzA = 1 - exp(-2 * Double.pi * min(fizzCutoff, 2200.0) / sampleRate)   // 测试：总输出限到 2.2kHz
                 self.fizzLP1 += fizzA * (dcOutL - self.fizzLP1)
                 self.fizzLP2 += fizzA * (self.fizzLP1 - self.fizzLP2)
                 self.fizzLP1R += fizzA * (dcOutR - self.fizzLP1R)
