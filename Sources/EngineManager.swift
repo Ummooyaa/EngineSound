@@ -445,6 +445,9 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var fizzLP2: Double = 0
     private var fizzLP1R: Double = 0
     private var fizzLP2R: Double = 0
+    private var fizzLP3: Double = 0   // 2.0.3 第三级去滋低通
+    private var fizzLP3R: Double = 0
+    private var ampSmooth: Double = 0   // 2.0.3 主增益平滑，防缓冲块间阶跃滋声
     private var idlePhase: Double = 0
     private var hornGainSmooth: Double = 0
     private var hornPhase1: Double = 0
@@ -1403,7 +1406,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             // 1.9：用户不喜欢「莎莎」噪声声，噪声层整体压低。
             // 2.0.2 防滋：连音响听仍滋滋响且音量越大越响，确认是信号本身的高频滋声/
             // 失真（不是小喇叭破音）。噪声层再压到 0.16，只留极淡的空气感。
-            let noiseScale = 0.16
+            let noiseScale = 0.07   // 2.0.3 再压噪声层，用户不喜欢莎莎声
             let intervals = veh.firingIntervals
             if self.firingIndex >= intervals.count { self.firingIndex = 0 }
             // 排气共振器系数（双极点共振器）：油门深时排气温度高，共振频率微升
@@ -1479,7 +1482,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             // 一半时间 |x|>0.96），低音每周期被削波生成高频谐波=滋滋响，
             // 音量越大削得越狠。增益回落到 0.58，低音主体仍在（能量占比约
             // 96%），但给限幅留出余量，不再靠削波出声。
-            var bassTargetGain = 0.58 * bassWeight * (0.60 + 0.90 * thr) * vol * (0.68 + 0.48 * valve)
+            var bassTargetGain = 0.50 * bassWeight   // 2.0.3 低音仍拉满但给限幅留余量，靠 60~150Hz 谐波出轮廓 * (0.60 + 0.90 * thr) * vol * (0.68 + 0.48 * valve)
             if reverse { bassTargetGain *= 0.65 }
             if !engineSoundOn { bassTargetGain = 0 }
             // 涡轮哨频率：随转速和油门升
@@ -1508,10 +1511,10 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 // 激励低通高转也不再放到 0.62（边沿太陡，谐波折回可听区成滋声），
                 // 上限 0.36，点火脉冲的基频/低次谐波不受影响。
                 let rawExcitation = self.pulseEnv
-                    + (self.pulseEnv - self.prevPulseEnv) * (0.28 + 0.45 * thr) * (0.25 + 0.75 * noiseGate)
+                    + (self.pulseEnv - self.prevPulseEnv) * (0.16 + 0.28 * thr)   // 2.0.3 微分边沿再削 * (0.25 + 0.75 * noiseGate)
                 self.prevPulseEnv = self.pulseEnv
                 self.pulseEnv *= pulseDecay
-                self.excLP += (0.10 + 0.26 * sharpness) * (rawExcitation - self.excLP)
+                self.excLP += (0.08 + 0.18 * sharpness)   // 2.0.3 激励上升沿更平滑 * (rawExcitation - self.excLP)
                 let excitation = self.excLP
                 // 排气管共振峰并联（左右声道微失谐 + 缸组交替声像）
                 var exhaustL = 0.0
@@ -1546,10 +1549,10 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 // 高次谐波+混叠直达输出，是高转滋声的主力。加双级低通
                 // （截止 2400Hz 起、随转速升到约 5000Hz）：V12 红线基频约
                 // 900Hz、三四次谐波的尖叫保留，6kHz 以上滋声砍掉。
-                let directCutoff = 2400 + 2600 * sharpness
+                let directCutoff = 1700 + 1700 * sharpness   // 2.0.3 直达层截止压到 1.7~3.4kHz
                 let directA = 1 - exp(-2 * Double.pi * directCutoff / sampleRate)
                 let directRaw = (excitation - self.pulseMeanLP)
-                    * (0.005 + 0.30 * pow(sharpness, 1.5)) * veh.outputGain
+                    * (0.005 + 0.30 * pow(sharpness, 1.5)) * veh.outputGain * 0.35   // 2.0.3 直达脉冲层降到三成半（Claude 测试版曾关掉，但那改在根目录没进包）
                 self.directLP1 += directA * (directRaw - self.directLP1)
                 self.directLP2 += directA * (self.directLP1 - self.directLP2)
                 sampleL += self.directLP2
@@ -1587,7 +1590,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 if engineSoundOn && (veh == .turbo4 || veh == .hellcat) {
                     // 涡轮哨声 / 地狱猫机械增压啸叫（更高更尖，随油门涨）
                     let whineFreq = veh == .hellcat ? 900 + sharpness * 3400 + thr * 900 : turboFreq
-                    let whineGain = veh == .hellcat ? 0.09 : 0.07   // 2.0.2 啸叫收一点，不刺耳
+                    let whineGain = veh == .hellcat ? 0.05 : 0.04   // 2.0.3 啸叫再收   // 2.0.2 啸叫收一点，不刺耳
                     sample += sin(self.phase2) * whineGain * thr * (0.4 + sharpness)
                     self.phase2 += 2 * .pi * whineFreq / sampleRate
                     if self.phase2 > 2 * .pi * 1000 { self.phase2.formTruncatingRemainder(dividingBy: 2 * .pi) }
@@ -1597,7 +1600,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     if Double.random(in: 0...1) < 0.0025 { self.cracklePhase = 0 }
                     if self.cracklePhase < 40 {
                         // 1.9：干式离合敲击也压低，少莎莎声
-                        sample += (1 - self.cracklePhase / 40) * 0.025 * (0.35 - thr) / 0.35 * Double.random(in: -1...1)
+                        sample += (1 - self.cracklePhase / 40) * 0.012   // 2.0.3 * (0.35 - thr) / 0.35 * Double.random(in: -1...1)
                     }
                     self.cracklePhase += 1
                 }
@@ -1611,20 +1614,21 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                         // 现在高频成分只留三成、混入低通气流声变闷，增益 0.5→0.18，
                         // 只留轻轻一声「嘘」，不抢排气声浪。
                         let hiss = (Double.random(in: -1...1) - self.noiseState) * 0.15 + self.noiseState * 0.85
-                        sample += hiss * crackle * 0.10   // 2.0.2 泄压嘶声再闷再轻
+                        sample += hiss * crackle * 0.05   // 2.0.3   // 2.0.2 泄压嘶声再闷再轻
                     } else {
                         if Double.random(in: 0...1) < crackle * crackleBoost * 0.004 { self.cracklePhase = 0 }
                         if self.cracklePhase < 55 {
                             // 1.9 幅度减半；2.0.2 再减半并缩短，白噪声爆裂是滋声源之一
-                            sample += (1 - self.cracklePhase / 55) * min(1, crackle * crackleBoost) * Double.random(in: -0.22...0.22)
+                            sample += (1 - self.cracklePhase / 55) * min(1, crackle * crackleBoost) * Double.random(in: -0.10...0.10)   // 2.0.3 回火白噪声再减半
                         }
                     }
                 }
                 // 左右声道各自软限幅，保留立体声差异（sample 里混入的哨声/回火为单声道成分）
                 let monoExtra = sample - (sampleL + sampleR) / 2
                 // 2.0.2 防滋：主声浪 tanh 驱动 1.6→1.3，少生成饱和谐波
-                sampleL = tanh((sampleL + monoExtra) * amp * 1.3)
-                sampleR = tanh((sampleR + monoExtra) * amp * 1.3)
+                self.ampSmooth += (amp - self.ampSmooth) * 0.0015   // 2.0.3 增益逐样本平滑
+                sampleL = tanh((sampleL + monoExtra) * self.ampSmooth * 0.95)   // 2.0.3 tanh 驱动 1.3→0.95
+                sampleR = tanh((sampleR + monoExtra) * self.ampSmooth * 0.95)
                 sample = (sampleL + sampleR) / 2
 
                 // 次谐波低频层（18~60Hz）+ 低八度层 + 排气低频轰鸣：
@@ -1644,9 +1648,9 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     if self.subPhase > 2 * .pi * 1000 { self.subPhase.formTruncatingRemainder(dividingBy: 2 * .pi) }
                     let subRaw = (sin(self.subPhase) + 0.42 * sin(self.subPhase * 2)
                         + 0.16 * sin(self.subPhase * 3) + 0.04 * sin(self.subPhase * 4)) / 1.28
-                    subSatSum += tanh(subRaw * 0.85)
+                    subSatSum += tanh(subRaw * 0.70)   // 2.0.3 次谐波饱和再降
                 }
-                let subOsc = subSatSum / 2 / 0.691   // 除以 tanh(0.85) 归一化峰值
+                let subOsc = subSatSum / 2 / 0.604   // 除以 tanh(0.70)   // 除以 tanh(0.85) 归一化峰值
                 // 低八度层：次谐波频率够高时（>36Hz）叠一半频率（约 18~30Hz），
                 // 真低音炮的胸腔震感；怠速频率太低时自动关掉，不浪费动态余量。
                 self.subHalfPhase += subInc / 2
@@ -1712,7 +1716,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                         if dtClick >= 0 && dtClick < 0.045 {
                             let env = exp(-dtClick * 160)
                             sample += (sin(2 * .pi * freq * dtClick) * 0.7
-                                       + Double.random(in: -1...1) * 0.12) * env * 0.20 * max(vol, 0.35)
+                                       + Double.random(in: -1...1) * 0.04) * env * 0.20   // 2.0.3 转向灯去白噪声 * max(vol, 0.35)
                         }
                     }
                 } else {
@@ -1739,19 +1743,21 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 // ② 主增益 0.85 留余量 + 限幅天花板 0.96→0.88 平滑限幅：
                 //    旧版满音量时限幅前峰值达 2.5 以上、一半时间在削波区，
                 //    低音每周期被削出高频谐波，音量越大滋得越响——这是主因。
-                let fizzCutoff = 4800 + 2200 * sharpness
+                let fizzCutoff = 2600 + 1800 * sharpness   // 2.0.3 主输出去滋 2.6~4.4kHz 三级低通
                 let fizzA = 1 - exp(-2 * Double.pi * fizzCutoff / sampleRate)
                 self.fizzLP1 += fizzA * (dcOutL - self.fizzLP1)
                 self.fizzLP2 += fizzA * (self.fizzLP1 - self.fizzLP2)
                 self.fizzLP1R += fizzA * (dcOutR - self.fizzLP1R)
                 self.fizzLP2R += fizzA * (self.fizzLP1R - self.fizzLP2R)
+                self.fizzLP3 += fizzA * (self.fizzLP2 - self.fizzLP3)
+                self.fizzLP3R += fizzA * (self.fizzLP2R - self.fizzLP3R)
                 // 压弯声像偏移：往哪边倾，声音往哪边偏
                 for (idx, buffer) in abl.enumerated() {
                     if let data = buffer.mData {
                         let ptr = data.assumingMemoryBound(to: Float.self)
                         let pan = idx == 0 ? 1 - 0.3 * lean : 1 + 0.3 * lean
-                        let cleaned = idx == 0 ? self.fizzLP2 : self.fizzLP2R
-                        ptr[frame] = Float(0.88 * tanh(cleaned * pan * 0.85 / 0.88))
+                        let cleaned = idx == 0 ? self.fizzLP3 : self.fizzLP3R
+                        ptr[frame] = Float(0.82 * tanh(cleaned * pan * 0.72 / 0.82))   // 2.0.3 主增益 0.85→0.72、天花板 0.82，少削波；小声一点把音响开大
                     }
                 }
             }
