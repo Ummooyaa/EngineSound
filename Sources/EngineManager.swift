@@ -61,6 +61,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
     case harley = "哈雷 V 双缸"
     case kawasaki = "川崎四缸"
     case ducati = "杜卡迪 L 双缸"
+    case jet = "喷气飞机"
     var id: String { rawValue }
 
     var subtitle: String {
@@ -77,6 +78,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .harley: return "土豆土豆，不均匀点火"
         case .kawasaki: return "直列四缸，万五千转尖叫"
         case .ducati: return "L 双缸脉冲 + 干式离合哒哒"
+        case .jet: return "涡轮轰鸣 + 啸叫爬升，起飞推力感"
         }
     }
     var icon: String {
@@ -93,6 +95,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .harley: return "star.fill"
         case .kawasaki: return "speedometer"
         case .ducati: return "heart.fill"
+        case .jet: return "airplane"
         }
     }
     var idleRPM: Double {
@@ -109,6 +112,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .harley: return 950
         case .kawasaki: return 1300
         case .ducati: return 1200
+        case .jet: return 1200
         }
     }
     var redlineRPM: Double {
@@ -125,6 +129,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .harley: return 5500
         case .kawasaki: return 15500
         case .ducati: return 10500
+        case .jet: return 12000
         }
     }
     /// 基频倍率：baseFreq = rpm/60 * k（按听感调校，缸数越多越高）
@@ -142,6 +147,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .harley: return 1.0
         case .kawasaki: return 2.0
         case .ducati: return 1.0
+        case .jet: return 1.0
         }
     }
 
@@ -163,6 +169,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .harley: return [315, 405]                               // 45° V 双缸
         case .kawasaki: return Array(repeating: 180, count: 4)        // 直列四缸均匀尖叫
         case .ducati: return [270, 450]                               // 90° L 双缸
+        case .jet: return Array(repeating: 30, count: 24)             // 2.0.6 喷气：无点火脉冲感，密间隔均匀激励成连续涡轮轰鸣
         }
     }
     /// 排气管共振峰（频率 Hz, Q 值, 增益）：排气管长度决定的固定共振，
@@ -181,6 +188,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .harley: return [(50, 6, 1.0), (100, 5, 0.8), (200, 4, 0.5), (400, 3, 0.3)]
         case .kawasaki: return [(130, 6, 1.0), (260, 5, 0.8), (520, 4, 0.5), (1040, 3, 0.3)]
         case .ducati: return [(65, 6, 1.0), (130, 5, 0.8), (260, 4, 0.5), (520, 3, 0.3)]
+        case .jet: return [(42, 6, 1.0), (84, 5, 0.85), (168, 4, 0.5), (336, 3, 0.15)]  // 低频喷流轰鸣为主，高频峰压低防滋
         }
     }
     /// 消音器低通基频：涡轮车最闷，摩托/超跑最通透
@@ -198,6 +206,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .harley: return 800
         case .kawasaki: return 1900
         case .ducati: return 1200
+        case .jet: return 520
         }
     }
     /// 进气噪声强度（油门开度决定，节气门全开时最明显）
@@ -209,6 +218,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .turbo4, .maseratiV8, .ducati: return 0.6
         case .lamboV10, .kawasaki: return 0.9
         case .harley: return 0.4
+        case .jet: return 0.9
         }
     }
     /// 机械噪声强度（气门/链条/风扇，杜卡迪和保时捷最明显）
@@ -224,6 +234,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .hellcat: return 0.35
         case .kawasaki: return 0.45
         case .ducati: return 0.8
+        case .jet: return 0.2
         }
     }
     /// 排气脉冲宽度（毫秒）：大排量低转脉冲宽厚，高转小排量脉冲尖锐
@@ -241,6 +252,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .harley: return 4.0
         case .kawasaki: return 1.6
         case .ducati: return 2.8
+        case .jet: return 6.0
         }
     }
     /// 输出增益平衡（脉冲密的车型单脉冲能量小，补回来）
@@ -250,6 +262,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .v12, .ferrariV12, .lamboV10: return 1.05
         case .motorcycle: return 0.8
         case .harley, .ducati: return 0.8
+        case .jet: return 0.9
         default: return 1.0
         }
     }
@@ -1481,6 +1494,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             case .harley: bassWeight = 1.1
             case .kawasaki: bassWeight = 0.9
             case .ducati: bassWeight = 1.0
+            case .jet: bassWeight = 1.15
             }
             let subFreq = 18 + 42 * (1 - exp(-max(0, baseFreq) / 90))
             // 怠速就有沉底轰鸣，油门越深低音越猛；倒车收一点（保哔声清楚）。
@@ -1600,6 +1614,15 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     let whineGain = veh == .hellcat ? 0.010 : 0.008   // 2.0.4 啸叫再降
                     sample += sin(self.phase2) * whineGain * thr * (0.4 + sharpness)
                     self.phase2 += 2 * .pi * whineFreq / sampleRate
+                    if self.phase2 > 2 * .pi * 1000 { self.phase2.formTruncatingRemainder(dividingBy: 2 * .pi) }
+                }
+                if engineSoundOn && veh == .jet {
+                    // 2.0.6 喷气啸叫：纯正弦涡轮啸声随转速/油门爬升（450~1400Hz，
+                    // 落在防滋低通内），增益克制、低音轰鸣仍是主体，不加莎莎噪声层
+                    let jetFreq = 450 + sharpness * 950 + thr * 150
+                    sample += sin(self.phase2) * 0.016 * (0.25 + 0.75 * thr) * (0.35 + 0.65 * sharpness)
+                    sample += sin(self.phase2 * 2) * 0.004 * thr * sharpness
+                    self.phase2 += 2 * .pi * jetFreq / sampleRate
                     if self.phase2 > 2 * .pi * 1000 { self.phase2.formTruncatingRemainder(dividingBy: 2 * .pi) }
                 }
                 if engineSoundOn && veh == .ducati && thr < 0.35 {
