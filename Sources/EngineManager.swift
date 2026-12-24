@@ -1549,6 +1549,139 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         if isHornPressed || turnSignal != .off { renderRunning = true }
     }
 
+    /// 2.0.6 趣味模式合成（喷气/古筝/马蹄/火车/风铃/太鼓/动物/警笛/坦克/直升机/蒸汽汽笛）
+    /// 独立成函数，避免渲染闭包过大导致 Swift 类型检查超时。
+    private func extraModesSample(veh: VehicleType, thr: Double, sharpness: Double, sampleRate: Double) -> Double {
+        var extra = 0.0
+        let engineSoundOn = true
+        if engineSoundOn && veh == .jet {
+            // 2.0.6 喷气啸叫：纯正弦涡轮啸声随转速/油门爬升（450~1400Hz，
+            // 落在防滋低通内），增益克制、低音轰鸣仍是主体，不加莎莎噪声层
+            let jetFreq = 450 + sharpness * 950 + thr * 150
+            extra += sin(self.phase2) * 0.016 * (0.25 + 0.75 * thr) * (0.35 + 0.65 * sharpness)
+            extra += sin(self.phase2 * 2) * 0.004 * thr * sharpness
+            self.phase2 += 2 * .pi * jetFreq / sampleRate
+            if self.phase2 > 2 * .pi * 1000 { self.phase2.formTruncatingRemainder(dividingBy: 2 * .pi) }
+        }
+        if engineSoundOn && veh == .guzheng {
+            // 2.0.6 古筝：怠速/停车慢拨弦（约1.4秒一音，喝茶意境），
+            // 速度越快拨弦越密越激烈（最快约0.09秒一音，十面埋伏式轮指琶音）。
+            // 五声音阶 D 调，纯正弦谐波拨弦衰减，无噪声层防莎莎。
+            let intensity = min(1, sharpness * 0.85 + thr * 0.35)
+            self.guzhengTimer -= 1 / sampleRate
+            if self.guzhengTimer <= 0 {
+                let scale: [Double] = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99, 880.0]
+                let slowPattern: [Int] = [3, 4, 5, 4, 2, 3, 1, 2]
+                let fastPattern: [Int] = [0, 2, 4, 5, 7, 5, 4, 2, 4, 5, 4, 2, 1, 2, 4, 2]
+                let pattern = intensity > 0.45 ? fastPattern : slowPattern
+                self.guzhengIndex = (self.guzhengIndex + 1) % pattern.count
+                self.guzhengFreq = scale[pattern[self.guzhengIndex]]
+                self.guzhengEnv = 0.55 + 0.45 * intensity
+                self.guzhengPhase = 0
+                self.guzhengTimer = 1.4 - 1.31 * intensity * intensity
+            }
+            self.guzhengPhase += 2 * .pi * self.guzhengFreq / sampleRate
+            if self.guzhengPhase > 2 * .pi * 1000 { self.guzhengPhase.formTruncatingRemainder(dividingBy: 2 * .pi) }
+            let pluck = sin(self.guzhengPhase) * 0.60
+                + sin(self.guzhengPhase * 2) * 0.22
+                + sin(self.guzhengPhase * 3) * 0.08
+            extra += pluck * self.guzhengEnv * 0.20
+            self.guzhengEnv *= exp(-1 / (sampleRate * (0.55 - 0.35 * intensity)))
+        }
+        if engineSoundOn && (veh == .horse || veh == .train || veh == .windChime || veh == .taiko || veh == .animal) {
+            // 2.0.6 趣味模式：纯正弦合成随速度变密变激烈，无噪声层防莎莎/防滋
+            let intensity = min(1, sharpness * 0.85 + thr * 0.35)
+            self.fxTimer -= 1 / sampleRate
+            if self.fxTimer <= 0 {
+                self.fxIndex += 1
+                self.fxEnv = 0.6 + 0.4 * intensity
+                self.fxPhase = 0
+                switch veh {
+                case .horse:
+                    self.fxFreq = 105 + Double(self.fxIndex % 4) * 18
+                    let horseGap: [Double] = [1.0, 0.55, 0.8, 1.25]
+                    self.fxTimer = (0.55 - 0.42 * intensity) * horseGap[self.fxIndex % 4]
+                case .train:
+                    self.fxFreq = self.fxIndex % 2 == 0 ? 72 : 88
+                    self.fxTimer = (0.62 - 0.48 * intensity) * (self.fxIndex % 2 == 0 ? 0.45 : 1.0)
+                case .windChime:
+                    let chimeNotes: [Double] = [880.0, 1046.5, 1174.7, 1318.5, 1568.0]
+                    self.fxFreq = chimeNotes[(self.fxIndex * 2 + 1) % 5]
+                    self.fxTimer = 0.9 - 0.72 * intensity
+                case .taiko:
+                    self.fxFreq = self.fxIndex % 4 == 3 ? 82 : 56
+                    let taikoGap: [Double] = [1.0, 0.6, 0.6, 1.2]
+                    self.fxTimer = (0.72 - 0.56 * intensity) * taikoGap[self.fxIndex % 4]
+                default:
+                    let animalNotes: [Double] = [520.0, 660.0, 440.0, 780.0]
+                    self.fxFreq = animalNotes[self.fxIndex % 4]
+                    self.fxTimer = 1.1 - 0.85 * intensity
+                }
+            }
+            let sweep = veh == .animal ? (1 + 0.35 * sin(self.fxPhase * 0.12)) : 1.0
+            self.fxPhase += 2 * .pi * self.fxFreq * sweep / sampleRate
+            if self.fxPhase > 2 * .pi * 1000 { self.fxPhase.formTruncatingRemainder(dividingBy: 2 * .pi) }
+            let tone = sin(self.fxPhase) * 0.65 + sin(self.fxPhase * 2) * 0.20 + sin(self.fxPhase * 3) * 0.06
+            let fxGain = veh == .taiko ? 0.30 : (veh == .windChime ? 0.13 : 0.19)
+            extra += tone * self.fxEnv * fxGain
+            let decayTau = veh == .windChime ? 0.9 : (veh == .taiko ? 0.38 : 0.16)
+            self.fxEnv *= exp(-1 / (sampleRate * decayTau))
+        }
+        if engineSoundOn && (veh == .policeSiren || veh == .fireSiren || veh == .ambulanceSiren) {
+            // 2.0.6 美式警笛：警车 Wail 长扫、消防 Yelp 急扫、救护 Phaser 高速扫，
+            // 速度越快扫频越急。纯正弦防滋。公共道路慎用，勿冒充特种车辆。
+            let intensity = min(1, sharpness * 0.85 + thr * 0.35)
+            let period = veh == .policeSiren ? (5.0 - 2.5 * intensity)
+                : (veh == .fireSiren ? (0.85 - 0.45 * intensity) : (0.32 - 0.16 * intensity))
+            self.sirenTime += 1 / sampleRate
+            let cyc = self.sirenTime.truncatingRemainder(dividingBy: period) / period
+            let tri = cyc < 0.5 ? cyc * 2 : 2 - cyc * 2
+            let sirenFreq = 650 + 800 * tri
+            self.fxPhase += 2 * .pi * sirenFreq / sampleRate
+            if self.fxPhase > 2 * .pi * 1000 { self.fxPhase.formTruncatingRemainder(dividingBy: 2 * .pi) }
+            extra += sin(self.fxPhase) * 0.13 * (0.45 + 0.55 * intensity)
+        }
+        if engineSoundOn && (veh == .tank || veh == .helicopter || veh == .steamWhistle) {
+            // 2.0.6 坦克履带哐啷 / 直升机旋翼啪啪 / 蒸汽汽笛长鸣，随速度变密变急，纯正弦防滋
+            let intensity = min(1, sharpness * 0.85 + thr * 0.35)
+            self.fxTimer -= 1 / sampleRate
+            if self.fxTimer <= 0 {
+                self.fxIndex += 1
+                self.fxEnv = 0.6 + 0.4 * intensity
+                self.fxPhase = 0
+                switch veh {
+                case .tank:
+                    self.fxFreq = 62 + Double(self.fxIndex % 3) * 14
+                    self.fxTimer = 0.34 - 0.24 * intensity
+                case .helicopter:
+                    self.fxFreq = 95
+                    self.fxTimer = 0.16 - 0.10 * intensity
+                default:
+                    self.fxFreq = 68
+                    self.fxTimer = 0.55 - 0.40 * intensity
+                }
+            }
+            self.fxPhase += 2 * .pi * self.fxFreq / sampleRate
+            if self.fxPhase > 2 * .pi * 1000 { self.fxPhase.formTruncatingRemainder(dividingBy: 2 * .pi) }
+            extra += (sin(self.fxPhase) * 0.65 + sin(self.fxPhase * 2) * 0.20) * self.fxEnv * 0.20
+            self.fxEnv *= exp(-1 / (sampleRate * 0.14))
+            if veh == .steamWhistle {
+                // 蒸汽汽笛：双音长鸣随油门涨，怠速轻鸣
+                self.sirenTime += 1 / sampleRate
+                let wob = 1 + 0.006 * sin(2 * .pi * 5 * self.sirenTime)
+                extra += (sin(2 * .pi * 466 * wob * self.sirenTime) * 0.6
+                    + sin(2 * .pi * 622 * wob * self.sirenTime) * 0.4) * 0.07 * (0.35 + 0.65 * thr)
+            }
+            if veh == .helicopter {
+                // 涡轴啸声底衬
+                extra += sin(self.phase2) * 0.008 * (0.3 + 0.7 * intensity)
+                self.phase2 += 2 * .pi * (700 + 500 * intensity) / sampleRate
+                if self.phase2 > 2 * .pi * 1000 { self.phase2.formTruncatingRemainder(dividingBy: 2 * .pi) }
+            }
+        }
+        return extra
+    }
+
     // MARK: - 音频合成
     private func setupAudio() {
         let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2)!
@@ -1812,131 +1945,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     self.phase2 += 2 * .pi * whineFreq / sampleRate
                     if self.phase2 > 2 * .pi * 1000 { self.phase2.formTruncatingRemainder(dividingBy: 2 * .pi) }
                 }
-                if engineSoundOn && veh == .jet {
-                    // 2.0.6 喷气啸叫：纯正弦涡轮啸声随转速/油门爬升（450~1400Hz，
-                    // 落在防滋低通内），增益克制、低音轰鸣仍是主体，不加莎莎噪声层
-                    let jetFreq = 450 + sharpness * 950 + thr * 150
-                    sample += sin(self.phase2) * 0.016 * (0.25 + 0.75 * thr) * (0.35 + 0.65 * sharpness)
-                    sample += sin(self.phase2 * 2) * 0.004 * thr * sharpness
-                    self.phase2 += 2 * .pi * jetFreq / sampleRate
-                    if self.phase2 > 2 * .pi * 1000 { self.phase2.formTruncatingRemainder(dividingBy: 2 * .pi) }
-                }
-                if engineSoundOn && veh == .guzheng {
-                    // 2.0.6 古筝：怠速/停车慢拨弦（约1.4秒一音，喝茶意境），
-                    // 速度越快拨弦越密越激烈（最快约0.09秒一音，十面埋伏式轮指琶音）。
-                    // 五声音阶 D 调，纯正弦谐波拨弦衰减，无噪声层防莎莎。
-                    let intensity = min(1, sharpness * 0.85 + thr * 0.35)
-                    self.guzhengTimer -= 1 / sampleRate
-                    if self.guzhengTimer <= 0 {
-                        let scale: [Double] = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99, 880.0]
-                        let slowPattern: [Int] = [3, 4, 5, 4, 2, 3, 1, 2]
-                        let fastPattern: [Int] = [0, 2, 4, 5, 7, 5, 4, 2, 4, 5, 4, 2, 1, 2, 4, 2]
-                        let pattern = intensity > 0.45 ? fastPattern : slowPattern
-                        self.guzhengIndex = (self.guzhengIndex + 1) % pattern.count
-                        self.guzhengFreq = scale[pattern[self.guzhengIndex]]
-                        self.guzhengEnv = 0.55 + 0.45 * intensity
-                        self.guzhengPhase = 0
-                        self.guzhengTimer = 1.4 - 1.31 * intensity * intensity
-                    }
-                    self.guzhengPhase += 2 * .pi * self.guzhengFreq / sampleRate
-                    if self.guzhengPhase > 2 * .pi * 1000 { self.guzhengPhase.formTruncatingRemainder(dividingBy: 2 * .pi) }
-                    let pluck = sin(self.guzhengPhase) * 0.60
-                        + sin(self.guzhengPhase * 2) * 0.22
-                        + sin(self.guzhengPhase * 3) * 0.08
-                    sample += pluck * self.guzhengEnv * 0.20
-                    self.guzhengEnv *= exp(-1 / (sampleRate * (0.55 - 0.35 * intensity)))
-                }
-                if engineSoundOn && (veh == .horse || veh == .train || veh == .windChime || veh == .taiko || veh == .animal) {
-                    // 2.0.6 趣味模式：纯正弦合成随速度变密变激烈，无噪声层防莎莎/防滋
-                    let intensity = min(1, sharpness * 0.85 + thr * 0.35)
-                    self.fxTimer -= 1 / sampleRate
-                    if self.fxTimer <= 0 {
-                        self.fxIndex += 1
-                        self.fxEnv = 0.6 + 0.4 * intensity
-                        self.fxPhase = 0
-                        switch veh {
-                        case .horse:
-                            self.fxFreq = 105 + Double(self.fxIndex % 4) * 18
-                            let horseGap: [Double] = [1.0, 0.55, 0.8, 1.25]
-                            self.fxTimer = (0.55 - 0.42 * intensity) * horseGap[self.fxIndex % 4]
-                        case .train:
-                            self.fxFreq = self.fxIndex % 2 == 0 ? 72 : 88
-                            self.fxTimer = (0.62 - 0.48 * intensity) * (self.fxIndex % 2 == 0 ? 0.45 : 1.0)
-                        case .windChime:
-                            let chimeNotes: [Double] = [880.0, 1046.5, 1174.7, 1318.5, 1568.0]
-                            self.fxFreq = chimeNotes[(self.fxIndex * 2 + 1) % 5]
-                            self.fxTimer = 0.9 - 0.72 * intensity
-                        case .taiko:
-                            self.fxFreq = self.fxIndex % 4 == 3 ? 82 : 56
-                            let taikoGap: [Double] = [1.0, 0.6, 0.6, 1.2]
-                            self.fxTimer = (0.72 - 0.56 * intensity) * taikoGap[self.fxIndex % 4]
-                        default:
-                            let animalNotes: [Double] = [520.0, 660.0, 440.0, 780.0]
-                            self.fxFreq = animalNotes[self.fxIndex % 4]
-                            self.fxTimer = 1.1 - 0.85 * intensity
-                        }
-                    }
-                    let sweep = veh == .animal ? (1 + 0.35 * sin(self.fxPhase * 0.12)) : 1.0
-                    self.fxPhase += 2 * .pi * self.fxFreq * sweep / sampleRate
-                    if self.fxPhase > 2 * .pi * 1000 { self.fxPhase.formTruncatingRemainder(dividingBy: 2 * .pi) }
-                    let tone = sin(self.fxPhase) * 0.65 + sin(self.fxPhase * 2) * 0.20 + sin(self.fxPhase * 3) * 0.06
-                    let fxGain = veh == .taiko ? 0.30 : (veh == .windChime ? 0.13 : 0.19)
-                    sample += tone * self.fxEnv * fxGain
-                    let decayTau = veh == .windChime ? 0.9 : (veh == .taiko ? 0.38 : 0.16)
-                    self.fxEnv *= exp(-1 / (sampleRate * decayTau))
-                }
-                if engineSoundOn && (veh == .policeSiren || veh == .fireSiren || veh == .ambulanceSiren) {
-                    // 2.0.6 美式警笛：警车 Wail 长扫、消防 Yelp 急扫、救护 Phaser 高速扫，
-                    // 速度越快扫频越急。纯正弦防滋。公共道路慎用，勿冒充特种车辆。
-                    let intensity = min(1, sharpness * 0.85 + thr * 0.35)
-                    let period = veh == .policeSiren ? (5.0 - 2.5 * intensity)
-                        : (veh == .fireSiren ? (0.85 - 0.45 * intensity) : (0.32 - 0.16 * intensity))
-                    self.sirenTime += 1 / sampleRate
-                    let cyc = self.sirenTime.truncatingRemainder(dividingBy: period) / period
-                    let tri = cyc < 0.5 ? cyc * 2 : 2 - cyc * 2
-                    let sirenFreq = 650 + 800 * tri
-                    self.fxPhase += 2 * .pi * sirenFreq / sampleRate
-                    if self.fxPhase > 2 * .pi * 1000 { self.fxPhase.formTruncatingRemainder(dividingBy: 2 * .pi) }
-                    sample += sin(self.fxPhase) * 0.13 * (0.45 + 0.55 * intensity)
-                }
-                if engineSoundOn && (veh == .tank || veh == .helicopter || veh == .steamWhistle) {
-                    // 2.0.6 坦克履带哐啷 / 直升机旋翼啪啪 / 蒸汽汽笛长鸣，随速度变密变急，纯正弦防滋
-                    let intensity = min(1, sharpness * 0.85 + thr * 0.35)
-                    self.fxTimer -= 1 / sampleRate
-                    if self.fxTimer <= 0 {
-                        self.fxIndex += 1
-                        self.fxEnv = 0.6 + 0.4 * intensity
-                        self.fxPhase = 0
-                        switch veh {
-                        case .tank:
-                            self.fxFreq = 62 + Double(self.fxIndex % 3) * 14
-                            self.fxTimer = 0.34 - 0.24 * intensity
-                        case .helicopter:
-                            self.fxFreq = 95
-                            self.fxTimer = 0.16 - 0.10 * intensity
-                        default:
-                            self.fxFreq = 68
-                            self.fxTimer = 0.55 - 0.40 * intensity
-                        }
-                    }
-                    self.fxPhase += 2 * .pi * self.fxFreq / sampleRate
-                    if self.fxPhase > 2 * .pi * 1000 { self.fxPhase.formTruncatingRemainder(dividingBy: 2 * .pi) }
-                    sample += (sin(self.fxPhase) * 0.65 + sin(self.fxPhase * 2) * 0.20) * self.fxEnv * 0.20
-                    self.fxEnv *= exp(-1 / (sampleRate * 0.14))
-                    if veh == .steamWhistle {
-                        // 蒸汽汽笛：双音长鸣随油门涨，怠速轻鸣
-                        self.sirenTime += 1 / sampleRate
-                        let wob = 1 + 0.006 * sin(2 * .pi * 5 * self.sirenTime)
-                        sample += (sin(2 * .pi * 466 * wob * self.sirenTime) * 0.6
-                            + sin(2 * .pi * 622 * wob * self.sirenTime) * 0.4) * 0.07 * (0.35 + 0.65 * thr)
-                    }
-                    if veh == .helicopter {
-                        // 涡轴啸声底衬
-                        sample += sin(self.phase2) * 0.008 * (0.3 + 0.7 * intensity)
-                        self.phase2 += 2 * .pi * (700 + 500 * intensity) / sampleRate
-                        if self.phase2 > 2 * .pi * 1000 { self.phase2.formTruncatingRemainder(dividingBy: 2 * .pi) }
-                    }
-                }
+                sample += self.extraModesSample(veh: veh, thr: thr, sharpness: sharpness, sampleRate: sampleRate)
                 if engineSoundOn && veh == .ducati && thr < 0.35 {
                     // 干式离合哒哒声：怠速/低油门时随机敲击
                     if Double.random(in: 0...1) < 0.0025 { self.cracklePhase = 0 }
