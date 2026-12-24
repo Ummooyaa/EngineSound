@@ -20,6 +20,8 @@ struct ChargeLiveActivity: Widget {
                     Label {
                         Text(verbatim: reading.percentText)
                             .monospacedDigit()
+                            .contentTransition(.identity)
+                            .transaction { $0.animation = nil }
                     } icon: {
                         Image(systemName: reading.symbolName)
                             .foregroundStyle(palette.tint(for: reading))
@@ -94,6 +96,8 @@ struct ChargeActivityLockScreenView: View {
                 Text(verbatim: reading.percentText)
                     .font(.system(size: 22, weight: .semibold, design: .rounded))
                     .monospacedDigit()
+                    .contentTransition(.identity)
+                    .transaction { $0.animation = nil }
             }
             SecondaryMetrics(state: state, palette: palette)
                 .opacity(context.isStale ? 0.55 : 1)
@@ -130,6 +134,8 @@ private struct PrimaryMetricView: View {
                     .map(oneDecimal) ?? "—")
                     .font(.system(size: size, weight: .semibold, design: .rounded))
                     .monospacedDigit()
+                    .contentTransition(.identity)
+                    .transaction { $0.animation = nil }
                 Text(verbatim: unit(for: state.selectedMetric))
                     .font(.system(size: max(11, size * 0.42),
                                   weight: .medium,
@@ -188,6 +194,8 @@ private struct SecondaryMetrics: View {
                     .foregroundStyle(Color.cyan)
                 Text(verbatim: downloadSpeedText(state.downloadBytesPerSecond) + "/s")
                     .monospacedDigit()
+                    .contentTransition(.identity)
+                    .transaction { $0.animation = nil }
             }
             .font(.system(size: 12, weight: .semibold, design: .rounded))
             .lineLimit(1)
@@ -205,6 +213,8 @@ private struct SecondaryMetrics: View {
                         .foregroundStyle(palette.muted)
                     Text(verbatim: shortValue(for: metric, state: state))
                         .monospacedDigit()
+                        .contentTransition(.identity)
+                        .transaction { $0.animation = nil }
                 }
                 .font(.system(size: 12, weight: .semibold, design: .rounded))
                 .lineLimit(1)
@@ -231,6 +241,8 @@ private struct CompactSideMetric: View {
             Image(systemName: icon)
             Text(verbatim: text)
                 .monospacedDigit()
+                .contentTransition(.identity)
+                .transaction { $0.animation = nil }
         }
         .font(.system(size: 13, weight: .semibold, design: .rounded))
         .foregroundStyle(isStale ? palette.muted : color)
@@ -283,6 +295,8 @@ private struct CompactMetricValue: View {
         Text(verbatim: shortValue(for: state.selectedMetric, state: state))
             .font(.system(size: 14, weight: .semibold, design: .rounded))
             .monospacedDigit()
+            .contentTransition(.identity)
+            .transaction { $0.animation = nil }
     }
 }
 
