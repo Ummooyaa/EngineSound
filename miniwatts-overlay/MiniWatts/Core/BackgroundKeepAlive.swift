@@ -80,9 +80,9 @@ final class BackgroundKeepAlive {
 
     // MARK: - 内部
 
-    /// 1 秒近静音：20Hz 正弦、振幅 0.0005（约 -66dB），听不见，
-    /// 但不是全零采样，系统不会当成没在播。循环播放无接缝
-    /// （20Hz 在 1 秒里正好 20 个整周期）。
+    /// 1 秒近静音：100Hz 正弦、振幅 0.01（约 -40dB），基本听不见。
+    /// 1.7.7 用 20Hz/0.0005 实测回主页岛消失，疑被系统判定无声
+    /// 不算播放，故抬高频率和振幅。循环无接缝（100 个整周期）。
     private static func makeNearSilentBuffer() -> AVAudioPCMBuffer? {
         let sampleRate = 44_100.0
         guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate,
@@ -94,7 +94,7 @@ final class BackgroundKeepAlive {
         }
         buffer.frameLength = AVAudioFrameCount(sampleRate)
         for frame in 0..<Int(sampleRate) {
-            let sample = Float(sin(2 * Double.pi * 20 * Double(frame) / sampleRate)) * 0.0005
+            let sample = Float(sin(2 * Double.pi * 100 * Double(frame) / sampleRate)) * 0.01
             channels[0][frame] = sample
             channels[1][frame] = sample
         }

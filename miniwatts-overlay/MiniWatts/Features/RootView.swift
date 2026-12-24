@@ -71,15 +71,23 @@ struct RootView: View {
         .onChange(of: monitor.keepsAliveInBackground) { _, enabled in
             if !enabled {
                 keepAlive.stop(deactivateSession: !floatingMeter.isRunning)
+            } else if monitor.showsLiveActivityWhileCharging,
+                      !floatingMeter.isRunning {
+                keepAlive.start()
             }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             case .active:
                 monitor.start()
-                // Muse改：回前台不需要保活了，停静音；悬浮表在跑时
-                // 别停用音频会话，免得把悬浮窗一起掐掉。
-                keepAlive.stop(deactivateSession: !floatingMeter.isRunning)
+                // Muse改：App 一打开就预启动静音，不等 .inactive。
+                // 1.7.7 实测回主页岛消失，.inactive 才启动可能太晚，
+                // 系统已挂起进程。mixWithOthers 不抢其他声音。
+                if monitor.keepsAliveInBackground,
+                   monitor.showsLiveActivityWhileCharging,
+                   !floatingMeter.isRunning {
+                    keepAlive.start()
+                }
             case .inactive:
                 // Muse改：进后台前先把静音开起来。等 .background
                 // 才开有时来不及，系统可能已经把进程挂起。
@@ -100,10 +108,16 @@ struct RootView: View {
                 // Muse改：保活开着且静音真在播（或悬浮表在跑），
                 // 就不暂停 tick，灵动岛在后台每秒更新；保活失败
                 // 或没开，维持原逻辑。
+                // Muse改：保活开就不 pause，不再以 isPlaying 为门槛
+                // （判断可能误报，pause 后 tick 停了连自愈机会都没有）。
+                // 静音没起来由 tick 内自愈每秒拉起。
+                if monitor.keepsAliveInBackground,
+                   monitor.showsLiveActivityWhileCharging,
+                   !floatingMeter.isRunning {
+                    keepAlive.start()
+                }
                 let keepingAlive = monitor.keepsAliveInBackground
                     && monitor.showsLiveActivityWhileCharging
-                    && (floatingMeter.isRunning
-                        || (keepAlive.start() && keepAlive.isPlaying))
                 if !floatingMeter.isRunning && !keepingAlive {
                     monitor.pause()
                 }
