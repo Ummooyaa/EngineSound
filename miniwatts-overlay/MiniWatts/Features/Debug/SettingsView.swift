@@ -164,11 +164,11 @@ struct SettingsView: View {
 
                 // Muse改：后台保活，切后台刷抖音时灵动岛网速继续更新。
                 Toggle(isOn: keepAlive) {
-                    Text(verbatim: "后台保活更新（费一点电）")
+                    Text(verbatim: "后台保活更新（微型画中画）")
                         .font(.system(size: 14, weight: .medium))
                 }
                 .tint(.mwAccent)
-                Text(verbatim: "切到后台刷抖音时，灵动岛上的网速继续更新，靠一段听不见的静音音频保活，不影响抖音和音乐的声音。关掉的话切后台数字就冻住。")
+                Text(verbatim: "切到后台刷抖音时，靠一个看不见的微型画中画窗口保活，灵动岛上的网速和温度每秒更新，和悬浮窗一样快，不影响抖音和音乐的声音。费一点电，关掉的话切后台数字就冻住。")
                     .font(.caption)
                     .foregroundStyle(Color.mwMuted)
                     .fixedSize(horizontal: false, vertical: true)

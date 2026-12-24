@@ -22,8 +22,8 @@ final class ChargeActivityController {
     private let networkSpeed = NetworkSpeedMonitor()
     private var lastDownloadSpeed: Double?
     /// Muse改：右侧轮换当前显示列表里第几个读数，以及下次切换时间。
-    /// 用状态机而不是墙钟时间片：活动更新有 5 秒节流，时间片相位对不齐时
-    /// 某个读数可能整段被节流吞掉；状态机保证每个读数都真正送出去约 5 秒。
+    /// 用状态机而不是墙钟时间片，保证每个读数都真正送出去约 5 秒，
+    /// 不会被更新节流吞掉。
     private var rightRotateIndex = 0
     private var nextRightRotateAt: Date = .distantPast
     private var lastRotateMetrics: [LiveActivityMetric] = []
@@ -32,7 +32,14 @@ final class ChargeActivityController {
     /// every few seconds; this tolerates a couple of missed ones and no more.
     private static let staleAfter: TimeInterval = 45
     /// Minimum spacing between updates.
-    private static let minimumInterval: TimeInterval = 5
+    /// Muse改：5 秒降到 1 秒，跟 tick 同步，网速/温度每秒跳。
+    /// 微型画中画保活下 tick 全速跑，岛刷新和悬浮窗一个速度；
+    /// 系统对实时活动更新有自己的预算，太频时会被系统合并，
+    /// 那是上限，不是这里再加节流的理由。
+    private static let minimumInterval: TimeInterval = 1
+    /// Muse改：右侧轮换间隔，单独常量保持 5 秒，不跟更新节流一起变快，
+    /// 免得读数闪得看不清。
+    private static let rotateInterval: TimeInterval = 5
     /// An update goes out at least this often, if only to push the stale date forward.
     private static let maximumInterval: TimeInterval = 20
     /// After a refused start — too many activities, the user switched them off —
@@ -65,8 +72,9 @@ final class ChargeActivityController {
         state.leftMetric = leftAutoSwitch
             ? (snapshot.externalConnected ? .chargingPower : .batteryTemperature)
             : leftMetric
-        // Muse改：右侧轮换。间隔与活动更新节流同为 5 秒；切换后的
-        // rightMetric 进 state，differs 比较到变化就会在下个可更新 tick 送出。
+        // Muse改：右侧轮换，间隔 5 秒（rotateInterval，与 1 秒更新
+        // 节流分开）；切换后的 rightMetric 进 state，differs 比较到
+        // 变化就会在下个 tick 送出。
         if rightRotate, rotateMetrics.count >= 2 {
             if rotateMetrics != lastRotateMetrics {
                 // Muse改：打勾列表变了，从第一个重新轮。
@@ -78,7 +86,7 @@ final class ChargeActivityController {
                 if nextRightRotateAt != .distantPast {
                     rightRotateIndex = (rightRotateIndex + 1) % rotateMetrics.count
                 }
-                nextRightRotateAt = state.date.addingTimeInterval(Self.minimumInterval)
+                nextRightRotateAt = state.date.addingTimeInterval(Self.rotateInterval)
             }
             state.rightMetric = rotateMetrics[rightRotateIndex % rotateMetrics.count]
         } else {
@@ -138,7 +146,7 @@ final class ChargeActivityController {
                         with state: ChargeActivityContentState) {
         let elapsed = state.date.timeIntervalSince(lastSentAt)
         // Muse改：插拔电是重要变化（左侧在瓦数/电池温度间切换），
-        // 绕过 5 秒节流立即送出，不等下个可更新 tick。
+        // 绕过更新节流立即送出，不等下个 tick。
         let plugChanged = lastSent.map {
             $0.leftMetric != state.leftMetric
                 || $0.reading.externalConnected != state.reading.externalConnected
