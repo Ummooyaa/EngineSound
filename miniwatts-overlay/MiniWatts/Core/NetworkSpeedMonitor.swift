@@ -9,13 +9,17 @@ final class NetworkSpeedMonitor {
     /// Bytes per second since the previous sample, nil until two samples exist.
     func sample(now: Date) -> Double? {
         guard let total = Self.receivedBytes() else { return nil }
-        defer {
-            lastBytes = total
-            lastDate = now
+        guard let lastBytes, let lastDate else {
+            self.lastBytes = total
+            self.lastDate = now
+            return nil
         }
-        guard let lastBytes, let lastDate else { return nil }
         let elapsed = now.timeIntervalSince(lastDate)
-        guard elapsed >= 0.5, total >= lastBytes else { return nil }
+        // Muse修：间隔太短时不要重置基准，否则永远算不出速度。
+        guard elapsed >= 0.5 else { return nil }
+        self.lastBytes = total
+        self.lastDate = now
+        guard total >= lastBytes else { return nil }
         return Double(total - lastBytes) / elapsed
     }
 
@@ -29,7 +33,7 @@ final class NetworkSpeedMonitor {
         var cursor: UnsafeMutablePointer<ifaddrs>? = first
         while let current = cursor {
             let name = String(cString: current.pointee.ifa_name)
-            if name == "en0" || name.hasPrefix("pdp_ip"),
+            if name == "en0" || name == "en1" || name == "bridge100" || name.hasPrefix("pdp_ip"),
                let data = current.pointee.ifa_data {
                 let counters = data.assumingMemoryBound(to: if_data.self).pointee
                 total += UInt64(counters.ifi_ibytes)
