@@ -21,6 +21,11 @@ final class ChargeActivityController {
     private var lastStartAttempt: Date = .distantPast
     private let networkSpeed = NetworkSpeedMonitor()
     private var lastDownloadSpeed: Double?
+    /// Muse改：右侧轮换当前是否在显示第二个读数，以及下次切换时间。
+    /// 用状态机而不是墙钟时间片：活动更新有 5 秒节流，时间片相位对不齐时
+    /// 某个读数可能整段被节流吞掉；状态机保证每个读数都真正送出去约 5 秒。
+    private var rightShowingSecond = false
+    private var nextRightRotateAt: Date = .distantPast
 
     /// How long past an update its reading still counts as current. Updates go out
     /// every few seconds; this tolerates a couple of missed ones and no more.
@@ -37,6 +42,8 @@ final class ChargeActivityController {
               selectedMetric: LiveActivityMetric,
               leftMetric: LiveActivityMetric,
               rightMetric: LiveActivityMetric,
+              rightRotate: Bool,
+              rightSecondMetric: LiveActivityMetric,
               always: Bool,
               temperatureUnit: TemperatureDisplayUnit,
               enabled: Bool,
@@ -50,7 +57,21 @@ final class ChargeActivityController {
                                       temperatureUnit: temperatureUnit)
         state.downloadBytesPerSecond = lastDownloadSpeed
         state.leftMetric = leftMetric
-        state.rightMetric = rightMetric
+        // Muse改：右侧轮换。间隔与活动更新节流同为 5 秒；切换后的
+        // rightMetric 进 state，differs 比较到变化就会在下个可更新 tick 送出。
+        if rightRotate {
+            if state.date >= nextRightRotateAt {
+                if nextRightRotateAt != .distantPast {
+                    rightShowingSecond.toggle()
+                }
+                nextRightRotateAt = state.date.addingTimeInterval(Self.minimumInterval)
+            }
+            state.rightMetric = rightShowingSecond ? rightSecondMetric : rightMetric
+        } else {
+            rightShowingSecond = false
+            nextRightRotateAt = .distantPast
+            state.rightMetric = rightMetric
+        }
         guard enabled else {
             end(with: state, dismissal: .immediate)
             return

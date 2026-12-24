@@ -21,6 +21,8 @@ struct SettingsView: View {
                                      always: $monitor.showsLiveActivityAlways,
                                      leftMetric: $monitor.liveActivityLeftMetric,
                                      rightMetric: $monitor.liveActivityRightMetric,
+                                     rightRotate: $monitor.liveActivityRightRotate,
+                                     rightSecondMetric: $monitor.liveActivityRightSecondMetric,
                                      keepAlive: $monitor.keepsAliveInBackground)
                         floatingPanel(showPower: $floatingMeter.showPower,
                                       showTemperatures: $floatingMeter.showTemperatures,
@@ -104,6 +106,8 @@ struct SettingsView: View {
                               always: Binding<Bool>,
                               leftMetric: Binding<LiveActivityMetric>,
                               rightMetric: Binding<LiveActivityMetric>,
+                              rightRotate: Binding<Bool>,
+                              rightSecondMetric: Binding<LiveActivityMetric>,
                               keepAlive: Binding<Bool>) -> some View {
         Panel("Lock Screen and widgets", systemImage: "rectangle.on.rectangle") {
             VStack(alignment: .leading, spacing: 12) {
@@ -122,6 +126,18 @@ struct SettingsView: View {
 
                 sideMetricPicker(title: "灵动岛左侧", selection: leftMetric)
                 sideMetricPicker(title: "灵动岛右侧", selection: rightMetric)
+
+                // Muse改：右侧自动轮换，左侧固定不动。
+                Toggle(isOn: rightRotate) {
+                    Text(verbatim: "右侧自动轮换")
+                        .font(.system(size: 14, weight: .medium))
+                }
+                .tint(.mwAccent)
+                sideMetricPicker(title: "右侧轮换显示", selection: rightSecondMetric)
+                Text(verbatim: "开启后右侧每 5 秒在两个读数间切换，左侧保持不变。")
+                    .font(.caption)
+                    .foregroundStyle(Color.mwMuted)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 // Muse改：后台保活，切后台刷抖音时灵动岛网速继续更新。
                 Toggle(isOn: keepAlive) {

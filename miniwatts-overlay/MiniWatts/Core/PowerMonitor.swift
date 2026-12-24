@@ -87,6 +87,24 @@ final class PowerMonitor {
         }
     }
 
+    /// Muse改：灵动岛右侧自动轮换，默认关。开时右侧每 5 秒在
+    /// `liveActivityRightMetric` 与 `liveActivityRightSecondMetric` 间切换，
+    /// 左侧不受影响（例如左固定充电瓦数，右轮换下载速度/电池温度）。
+    var liveActivityRightRotate: Bool {
+        didSet {
+            UserDefaults.standard.set(liveActivityRightRotate,
+                                      forKey: Self.liveActivityRightRotateKey)
+        }
+    }
+
+    /// Muse改：灵动岛右侧轮换的第二个读数，默认电池温度。
+    var liveActivityRightSecondMetric: LiveActivityMetric {
+        didSet {
+            UserDefaults.standard.set(liveActivityRightSecondMetric.rawValue,
+                                      forKey: Self.liveActivityRightSecondMetricKey)
+        }
+    }
+
     /// Muse改：不充电时也显示灵动岛实时活动，默认开。
     var showsLiveActivityAlways: Bool {
         didSet { UserDefaults.standard.set(showsLiveActivityAlways, forKey: Self.liveActivityAlwaysKey) }
@@ -184,6 +202,8 @@ final class PowerMonitor {
     private static let liveActivityMetricKey = "liveActivityMetric"
     private static let liveActivityLeftMetricKey = "liveActivityLeftMetric"
     private static let liveActivityRightMetricKey = "liveActivityRightMetric"
+    private static let liveActivityRightRotateKey = "liveActivityRightRotate"
+    private static let liveActivityRightSecondMetricKey = "liveActivityRightSecondMetric"
     private static let liveActivityAlwaysKey = "showsLiveActivityAlways"
     private static let keepsAliveKey = "keepsAliveInBackground"
     private static let liveWindow = 180
@@ -249,6 +269,9 @@ final class PowerMonitor {
             .flatMap(LiveActivityMetric.init(rawValue:)) ?? .chargingPower
         liveActivityRightMetric = defaults.string(forKey: Self.liveActivityRightMetricKey)
             .flatMap(LiveActivityMetric.init(rawValue:)) ?? .downloadSpeed
+        liveActivityRightRotate = defaults.object(forKey: Self.liveActivityRightRotateKey) as? Bool ?? false
+        liveActivityRightSecondMetric = defaults.string(forKey: Self.liveActivityRightSecondMetricKey)
+            .flatMap(LiveActivityMetric.init(rawValue:)) ?? .batteryTemperature
         showsLiveActivityAlways = defaults.object(forKey: Self.liveActivityAlwaysKey) as? Bool ?? true
         keepsAliveInBackground = defaults.object(forKey: Self.keepsAliveKey) as? Bool ?? true
         temperatureUnitSetting = defaults.string(forKey: TemperatureUnitSetting.storageKey)
