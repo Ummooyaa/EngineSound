@@ -309,7 +309,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .porscheFlat6: return 1100
         case .hellcat: return 620
         case .harley: return 800
-        case .kawasaki: return 1900
+        case .kawasaki: return 1400   // 2.0.6 川崎收尖：消音器截止降低
         case .ducati: return 1200
         case .jet: return 520
         case .guzheng: return 700
@@ -334,7 +334,8 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .v12, .porscheFlat6: return 0.7
         case .motorcycle, .ferrariV12: return 0.8
         case .turbo4, .maseratiV8, .ducati: return 0.6
-        case .lamboV10, .kawasaki: return 0.9
+        case .lamboV10: return 0.9
+        case .kawasaki: return 0.6   // 2.0.6 川崎收尖：进气噪声降低
         case .harley: return 0.4
         case .jet: return 0.9
         case .guzheng: return 0.2
@@ -394,7 +395,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .porscheFlat6: return 2.4
         case .hellcat: return 4.4
         case .harley: return 4.0
-        case .kawasaki: return 1.6
+        case .kawasaki: return 2.2   // 2.0.6 川崎收尖：脉冲放宽软化陡度
         case .ducati: return 2.8
         case .jet: return 6.0
         case .guzheng: return 4.0
@@ -415,7 +416,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
     /// 输出增益平衡（脉冲密的车型单脉冲能量小，补回来）
     var outputGain: Double {
         switch self {
-        case .kawasaki: return 1.4
+        case .kawasaki: return 1.0   // 2.0.6 川崎收尖：峰值增益降低防削波炸音
         case .v12, .ferrariV12, .lamboV10: return 1.05
         case .motorcycle: return 0.8
         case .harley, .ducati: return 0.8
@@ -2108,7 +2109,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                         let ptr = data.assumingMemoryBound(to: Float.self)
                         let pan = idx == 0 ? 1 - 0.3 * lean : 1 + 0.3 * lean
                         let cleaned = idx == 0 ? self.fizzLP3 : self.fizzLP3R
-                        ptr[frame] = Float((isCylinderNamed ? 0.75 : 0.70) * tanh(cleaned * pan * (isCylinderNamed ? 0.55 : 0.45) / (isCylinderNamed ? 0.75 : 0.70)))   // 2.0.4 主增益0.55天花板0.75，留足余量；小声把音响开大
+                        let stopFade = engineSoundOn ? min(1.0, max(0.0, (rpmNow - 30) / 270)) : 1.0
+                        ptr[frame] = Float(stopFade * (isCylinderNamed ? 0.75 : 0.70) * tanh(cleaned * pan * (isCylinderNamed ? 0.55 : 0.45) / (isCylinderNamed ? 0.75 : 0.70)))
                     }
                 }
             }
