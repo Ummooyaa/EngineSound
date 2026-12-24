@@ -1828,9 +1828,9 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     let intensity = min(1, sharpness * 0.85 + thr * 0.35)
                     self.guzhengTimer -= 1 / sampleRate
                     if self.guzhengTimer <= 0 {
-                        let scale = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99, 880.0]
-                        let slowPattern = [3, 4, 5, 4, 2, 3, 1, 2]
-                        let fastPattern = [0, 2, 4, 5, 7, 5, 4, 2, 4, 5, 4, 2, 1, 2, 4, 2]
+                        let scale: [Double] = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99, 880.0]
+                        let slowPattern: [Int] = [3, 4, 5, 4, 2, 3, 1, 2]
+                        let fastPattern: [Int] = [0, 2, 4, 5, 7, 5, 4, 2, 4, 5, 4, 2, 1, 2, 4, 2]
                         let pattern = intensity > 0.45 ? fastPattern : slowPattern
                         self.guzhengIndex = (self.guzhengIndex + 1) % pattern.count
                         self.guzhengFreq = scale[pattern[self.guzhengIndex]]
@@ -1857,18 +1857,22 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                         switch veh {
                         case .horse:
                             self.fxFreq = 105 + Double(self.fxIndex % 4) * 18
-                            self.fxTimer = (0.55 - 0.42 * intensity) * ([1.0, 0.55, 0.8, 1.25][self.fxIndex % 4])
+                            let horseGap: [Double] = [1.0, 0.55, 0.8, 1.25]
+                            self.fxTimer = (0.55 - 0.42 * intensity) * horseGap[self.fxIndex % 4]
                         case .train:
                             self.fxFreq = self.fxIndex % 2 == 0 ? 72 : 88
                             self.fxTimer = (0.62 - 0.48 * intensity) * (self.fxIndex % 2 == 0 ? 0.45 : 1.0)
                         case .windChime:
-                            self.fxFreq = [880.0, 1046.5, 1174.7, 1318.5, 1568.0][(self.fxIndex * 2 + 1) % 5]
+                            let chimeNotes: [Double] = [880.0, 1046.5, 1174.7, 1318.5, 1568.0]
+                            self.fxFreq = chimeNotes[(self.fxIndex * 2 + 1) % 5]
                             self.fxTimer = 0.9 - 0.72 * intensity
                         case .taiko:
                             self.fxFreq = self.fxIndex % 4 == 3 ? 82 : 56
-                            self.fxTimer = (0.72 - 0.56 * intensity) * ([1.0, 0.6, 0.6, 1.2][self.fxIndex % 4])
+                            let taikoGap: [Double] = [1.0, 0.6, 0.6, 1.2]
+                            self.fxTimer = (0.72 - 0.56 * intensity) * taikoGap[self.fxIndex % 4]
                         default:
-                            self.fxFreq = [520.0, 660.0, 440.0, 780.0][self.fxIndex % 4]
+                            let animalNotes: [Double] = [520.0, 660.0, 440.0, 780.0]
+                            self.fxFreq = animalNotes[self.fxIndex % 4]
                             self.fxTimer = 1.1 - 0.85 * intensity
                         }
                     }
