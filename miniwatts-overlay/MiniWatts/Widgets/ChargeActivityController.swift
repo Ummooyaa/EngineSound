@@ -203,6 +203,8 @@ final class ChargeActivityController {
                    - (newReading.batteryTemperature ?? 0)) >= 0.05
             || abs((old.socTemperature ?? 0) - (new.socTemperature ?? 0)) >= 0.05
             || abs((old.hottestTemperature ?? 0) - (new.hottestTemperature ?? 0)) >= 0.05
+            || abs((old.displayTemperature ?? 0) - (new.displayTemperature ?? 0)) >= 0.05
+            || abs((old.chargerTemperature ?? 0) - (new.chargerTemperature ?? 0)) >= 0.05
             || old.hottestSensorName != new.hottestSensorName
             || abs((old.downloadBytesPerSecond ?? -1) - (new.downloadBytesPerSecond ?? -1)) >= 1024
     }
@@ -218,7 +220,9 @@ final class ChargeActivityController {
             hottestTemperature: snapshot.hottestSensor?.value,
             hottestSensorName: snapshot.hottestSensor?.name,
             selectedMetric: selectedMetric,
-            temperatureUnit: temperatureUnit
+            temperatureUnit: temperatureUnit,
+            displayTemperature: snapshot.temperature(in: .display),
+            chargerTemperature: snapshot.temperature(in: .charger)
         )
     }
 }

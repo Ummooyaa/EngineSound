@@ -198,6 +198,9 @@ struct SettingsView: View {
                 Text(verbatim: "充电瓦数").tag(LiveActivityMetric.chargingPower)
                 Text(verbatim: "电池温度").tag(LiveActivityMetric.batteryTemperature)
                 Text(verbatim: "芯片温度").tag(LiveActivityMetric.socTemperature)
+                Text(verbatim: "最高部件温度").tag(LiveActivityMetric.hottestTemperature)
+                Text(verbatim: "屏幕温度").tag(LiveActivityMetric.displayTemperature)
+                Text(verbatim: "充电芯片温度").tag(LiveActivityMetric.chargerTemperature)
                 Text(verbatim: "下载速度").tag(LiveActivityMetric.downloadSpeed)
                 Text(verbatim: "电量百分比").tag(LiveActivityMetric.batteryPercent)
             }
@@ -211,6 +214,9 @@ struct SettingsView: View {
         (.chargingPower, "充电瓦数"),
         (.batteryTemperature, "电池温度"),
         (.socTemperature, "芯片温度"),
+        (.hottestTemperature, "最高部件温度"),
+        (.displayTemperature, "屏幕温度"),
+        (.chargerTemperature, "充电芯片温度"),
         (.downloadSpeed, "下载速度"),
         (.batteryPercent, "电量百分比"),
     ]

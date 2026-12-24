@@ -72,6 +72,10 @@ struct WidgetPalette {
             return Color.cyan
         case .batteryPercent:
             return tint(for: state.reading)
+        case .displayTemperature:
+            return temperatureTint(state.displayTemperature)
+        case .chargerTemperature:
+            return temperatureTint(state.chargerTemperature)
         }
     }
 }

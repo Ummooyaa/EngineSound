@@ -11,6 +11,10 @@ nonisolated enum LiveActivityMetric: String, Codable, Hashable, CaseIterable, Id
     case downloadSpeed
     /// Muse改：电量百分比，可选为灵动岛左/右侧显示。
     case batteryPercent
+    /// Muse改：屏幕温度，可选为灵动岛左/右侧显示。
+    case displayTemperature
+    /// Muse改：充电芯片温度，可选为灵动岛左/右侧显示。
+    case chargerTemperature
 
     var id: Self { self }
 }
@@ -34,6 +38,9 @@ nonisolated struct ChargeActivityContentState: Codable, Hashable {
     /// nil 时 widget 默认左充电瓦数、右下载速度。
     var leftMetric: LiveActivityMetric?
     var rightMetric: LiveActivityMetric?
+    /// Muse改：屏幕/充电芯片温度，摄氏度。Optional 兼容旧版状态解码。
+    var displayTemperature: Double?
+    var chargerTemperature: Double?
 
     var date: Date { reading.date }
     var batteryTemperature: Double? { reading.batteryTemperature }

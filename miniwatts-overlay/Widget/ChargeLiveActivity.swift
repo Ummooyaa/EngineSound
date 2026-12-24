@@ -165,7 +165,8 @@ private struct PrimaryMetricView: View {
             } else {
                 Text(label(for: .hottestTemperature))
             }
-        case .socTemperature, .batteryTemperature, .downloadSpeed, .batteryPercent:
+        case .socTemperature, .batteryTemperature, .downloadSpeed, .batteryPercent,
+             .displayTemperature, .chargerTemperature:
             Text(label(for: state.selectedMetric))
         }
     }
@@ -190,8 +191,11 @@ private struct SecondaryMetrics: View {
             }
             .font(.system(size: 12, weight: .semibold, design: .rounded))
             .lineLimit(1)
+            // Muse改：屏幕/充电芯片温度只在紧凑岛按设置显示，展开行不加，
+            // 免得一行塞太多读数挤爆。
             ForEach(LiveActivityMetric.allCases.filter {
                 $0 != state.selectedMetric && $0 != .downloadSpeed && $0 != .batteryPercent
+                    && $0 != .displayTemperature && $0 != .chargerTemperature
             }) { metric in
                 HStack(spacing: 4) {
                     Image(systemName: symbol(for: metric))
@@ -240,6 +244,8 @@ private struct CompactSideMetric: View {
         case .hottestTemperature: "thermometer.high"
         case .downloadSpeed: "arrow.down"
         case .batteryPercent: "battery.100percent"
+        case .displayTemperature: "display"
+        case .chargerTemperature: "bolt.square"
         }
     }
 
@@ -251,7 +257,8 @@ private struct CompactSideMetric: View {
             downloadSpeedText(state.downloadBytesPerSecond) + "/s"
         case .batteryPercent:
             state.reading.percentText
-        case .socTemperature, .batteryTemperature, .hottestTemperature:
+        case .socTemperature, .batteryTemperature, .hottestTemperature,
+             .displayTemperature, .chargerTemperature:
             shortValue(for: metric, state: state)
         }
     }
@@ -262,6 +269,8 @@ private struct CompactSideMetric: View {
         case .batteryTemperature: palette.temperatureTint(state.batteryTemperature)
         case .socTemperature: palette.temperatureTint(state.socTemperature)
         case .hottestTemperature: palette.temperatureTint(state.hottestTemperature)
+        case .displayTemperature: palette.temperatureTint(state.displayTemperature)
+        case .chargerTemperature: palette.temperatureTint(state.chargerTemperature)
         case .chargingPower, .batteryPercent: tint
         }
     }
@@ -329,6 +338,8 @@ private func numericValue(
     case .hottestTemperature: return state.hottestTemperature.map(unit.value(fromCelsius:))
     case .downloadSpeed: return state.downloadBytesPerSecond.map { $0 / 1024 / 1024 }
     case .batteryPercent: return state.reading.percent.map(Double.init)
+    case .displayTemperature: return state.displayTemperature.map(unit.value(fromCelsius:))
+    case .chargerTemperature: return state.chargerTemperature.map(unit.value(fromCelsius:))
     }
 }
 
@@ -340,6 +351,8 @@ private func label(for metric: LiveActivityMetric) -> LocalizedStringKey {
     case .hottestTemperature: "Hottest component"
     case .downloadSpeed: "Download speed"
     case .batteryPercent: "Battery level"
+    case .displayTemperature: "Display temperature"
+    case .chargerTemperature: "Charge IC temperature"
     }
 }
 
@@ -351,6 +364,8 @@ private func shortLabel(for metric: LiveActivityMetric) -> LocalizedStringKey {
     case .hottestTemperature: "Hottest"
     case .downloadSpeed: "Download"
     case .batteryPercent: "Battery"
+    case .displayTemperature: "Display"
+    case .chargerTemperature: "Charge IC"
     }
 }
 
@@ -362,6 +377,8 @@ private func symbol(for metric: LiveActivityMetric) -> String {
     case .hottestTemperature: "thermometer.high"
     case .downloadSpeed: "arrow.down"
     case .batteryPercent: "battery.100percent"
+    case .displayTemperature: "display"
+    case .chargerTemperature: "bolt.square"
     }
 }
 
@@ -377,6 +394,8 @@ private func metricTint(
     case .hottestTemperature: palette.temperatureTint(state.hottestTemperature)
     case .downloadSpeed: Color.cyan
     case .batteryPercent: palette.tint(for: state.reading)
+    case .displayTemperature: palette.temperatureTint(state.displayTemperature)
+    case .chargerTemperature: palette.temperatureTint(state.chargerTemperature)
     }
 }
 
@@ -385,7 +404,8 @@ private func unit(for metric: LiveActivityMetric) -> String {
     case .chargingPower: "W"
     case .downloadSpeed: "M/s"
     case .batteryPercent: "%"
-    case .socTemperature, .batteryTemperature, .hottestTemperature: "°"
+    case .socTemperature, .batteryTemperature, .hottestTemperature,
+         .displayTemperature, .chargerTemperature: "°"
     }
 }
 
