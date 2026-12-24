@@ -68,7 +68,7 @@ struct ChargeLiveActivity: Widget {
                 // Muse改：右边显示下载速度，不显示上传。
                 HStack(spacing: 2) {
                     Image(systemName: "arrow.down")
-                    Text(verbatim: downloadSpeedText(state.downloadBytesPerSecond))
+                    Text(verbatim: downloadSpeedText(state.downloadBytesPerSecond) + "/s")
                         .monospacedDigit()
                 }
                 .font(.system(size: 13, weight: .semibold, design: .rounded))
