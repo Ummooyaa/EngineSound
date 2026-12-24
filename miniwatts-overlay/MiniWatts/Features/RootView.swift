@@ -7,9 +7,9 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var liveActivity = ChargeActivityController()
     @State private var widgets = WidgetPublisher()
-    // Muse改：后台微型画中画保活，切后台时让 tick 和灵动岛更新继续跑。
-    // 静音音频版刷新太慢已弃用，见 PiPKeepAlive。
-    @State private var keepAlive = PiPKeepAlive()
+    // Muse改：后台静音音频保活，切后台时让 tick 和灵动岛更新继续跑。
+    // 微型画中画版实测切后台灵动岛消失，已弃用，见 BackgroundKeepAlive。
+    @State private var keepAlive = BackgroundKeepAlive()
 
     var body: some View {
         TabView {
@@ -40,9 +40,6 @@ struct RootView: View {
             // stops updating views once the app is off screen, and off screen is
             // exactly where the floating meter earns its keep. Each consumer
             // throttles itself; this only hands over the reading.
-            // Muse改：保活窗若是重试后才开起来，tick 可能已被 pause，
-            // 开窗成功就把 tick 重新拉起（monitor.start 可重复调用）。
-            keepAlive.onStarted = { monitor.start() }
             monitor.onTick = { [liveActivity, widgets, floatingMeter, keepAlive] snapshot in
                 let reading = ChargeReading(snapshot)
                 floatingMeter.render(snapshot: snapshot,
@@ -58,53 +55,39 @@ struct RootView: View {
                                   enabled: monitor.showsLiveActivityWhileCharging,
                                   isForeground: UIApplication.shared.applicationState == .active)
                 widgets.publish(reading, lastSession: monitor.sessions.first)
-                // Muse改：保活自愈。后台 tick 里发现微型画中画没开着就
-                // 重新拉起（start 内部节流，每秒调也安全）。悬浮表在跑时
-                // 它自己就是 PiP 保活，不再开第二个窗抢。
+                // Muse改：保活自愈。后台 tick 里发现静音没在播就
+                // 重新拉起（重复调用安全）。悬浮表在跑时它自己就是
+                // PiP 保活，不再叠静音。
                 if UIApplication.shared.applicationState == .background,
                    monitor.keepsAliveInBackground,
                    monitor.showsLiveActivityWhileCharging,
                    !floatingMeter.isRunning,
-                   !keepAlive.isRunning {
+                   !keepAlive.isPlaying {
                     keepAlive.start()
                 }
             }
         }
-        // Muse改：保活/灵动岛开关在设置里改了就同步自动开窗开关，
-        // 免得关了保活切后台还自动开窗。关保活时顺手把已开的窗也关掉。
+        // Muse改：设置里关了保活就顺手把静音停掉。
         .onChange(of: monitor.keepsAliveInBackground) { _, enabled in
-            keepAlive.prepare(autoStart: enabled && monitor.showsLiveActivityWhileCharging)
             if !enabled {
                 keepAlive.stop(deactivateSession: !floatingMeter.isRunning)
             }
-        }
-        .onChange(of: monitor.showsLiveActivityWhileCharging) { _, enabled in
-            keepAlive.prepare(autoStart: enabled && monitor.keepsAliveInBackground)
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             case .active:
                 monitor.start()
-                // Muse改：回前台不需要保活窗了，关掉；悬浮表在跑时别停用
-                // 音频会话，免得把悬浮窗一起掐掉。关完立刻重新备窗：
-                // 源视图挂好、自动开窗开关按设置设好，下次切后台才来得及。
+                // Muse改：回前台不需要保活了，停静音；悬浮表在跑时
+                // 别停用音频会话，免得把悬浮窗一起掐掉。
                 keepAlive.stop(deactivateSession: !floatingMeter.isRunning)
-                keepAlive.prepare(autoStart: monitor.keepsAliveInBackground
-                    && monitor.showsLiveActivityWhileCharging)
             case .inactive:
-                // Muse改：进后台前先把微型画中画开起来。等 .background
-                // 才开有时来不及（源视图布局、系统挂起都在抢时间）；
-                // 手动开失败还有 canStartAutomaticallyFromInline 兜底。
-                // 悬浮表在跑时不开第二个窗。
+                // Muse改：进后台前先把静音开起来。等 .background
+                // 才开有时来不及，系统可能已经把进程挂起。
+                // 悬浮表在跑时不叠静音，它自己就是 PiP 保活。
                 if monitor.keepsAliveInBackground,
                    monitor.showsLiveActivityWhileCharging,
                    !floatingMeter.isRunning {
-                    keepAlive.prepare(autoStart: true)
                     keepAlive.start()
-                } else if floatingMeter.isRunning {
-                    // 悬浮表自己就是 PiP 保活，关掉保活的自动开窗，
-                    // 免得切后台两个窗抢一个 PiP 名额。
-                    keepAlive.prepare(autoStart: false)
                 }
             case .background:
                 // Sensor reads are pointless while suspended, so the tick stops —
@@ -114,13 +97,13 @@ struct RootView: View {
                 // Unless the floating meter is up: PiP keeps the process running, so
                 // the sensors can still be read, the window keeps a live number on
                 // screen and the charge is recorded through a locked screen.
-                // Muse改：保活开着且微型画中画开起来了（或悬浮表在跑），
-                // 就不暂停 tick，灵动岛在后台全速更新；保活失败或没开，
-                // 维持原逻辑。start 在后台多半是确认已开，真正开窗靠
-                // .inactive 那一下和自动开窗。
+                // Muse改：保活开着且静音真在播（或悬浮表在跑），
+                // 就不暂停 tick，灵动岛在后台每秒更新；保活失败
+                // 或没开，维持原逻辑。
                 let keepingAlive = monitor.keepsAliveInBackground
                     && monitor.showsLiveActivityWhileCharging
-                    && (floatingMeter.isRunning || keepAlive.start())
+                    && (floatingMeter.isRunning
+                        || (keepAlive.start() && keepAlive.isPlaying))
                 if !floatingMeter.isRunning && !keepingAlive {
                     monitor.pause()
                 }

@@ -123,8 +123,8 @@ final class PowerMonitor {
         didSet { UserDefaults.standard.set(showsLiveActivityAlways, forKey: Self.liveActivityAlwaysKey) }
     }
 
-    /// Muse改：后台保活更新，默认开。切后台时靠微型画中画保活
-    /// （PiPKeepAlive），tick 全速跑，灵动岛每秒更新。Applied by `RootView`。
+    /// Muse改：后台保活更新，默认开。切后台时靠静音音频保活
+    /// （BackgroundKeepAlive），tick 继续跑，灵动岛每秒更新。Applied by `RootView`。
     var keepsAliveInBackground: Bool {
         didSet { UserDefaults.standard.set(keepsAliveInBackground, forKey: Self.keepsAliveKey) }
     }

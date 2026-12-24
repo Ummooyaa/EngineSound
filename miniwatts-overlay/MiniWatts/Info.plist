@@ -8,13 +8,12 @@
 	     so whatever is already playing keeps playing. Every other Info.plist key
 	     still comes from GENERATE_INFOPLIST_FILE and the INFOPLIST_KEY_* settings;
 	     this file exists only because UIBackgroundModes has no build setting. -->
-	<!-- Muse改：加 voip。后台保活换成了视频通话型微型画中画
-	     （PiPKeepAlive，300×0.1pt 透明窗），这类 PiP 要求 voip
-	     后台模式；audio 保留给悬浮表 PiP。 -->
+	<!-- Muse改：audio 同时给后台静音保活（BackgroundKeepAlive
+	     循环近静音）和悬浮表 PiP 用。微型画中画保活实测切后台
+	     灵动岛消失已弃用，voip 已移除。 -->
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
-		<string>voip</string>
 	</array>
 </dict>
 </plist>

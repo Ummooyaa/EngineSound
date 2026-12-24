@@ -33,7 +33,7 @@ final class ChargeActivityController {
     private static let staleAfter: TimeInterval = 45
     /// Minimum spacing between updates.
     /// Muse改：5 秒降到 1 秒，跟 tick 同步，网速/温度每秒跳。
-    /// 微型画中画保活下 tick 全速跑，岛刷新和悬浮窗一个速度；
+    /// 静音保活下 tick 在后台继续跑，岛刷新跟 tick 同步；
     /// 系统对实时活动更新有自己的预算，太频时会被系统合并，
     /// 那是上限，不是这里再加节流的理由。
     private static let minimumInterval: TimeInterval = 1
