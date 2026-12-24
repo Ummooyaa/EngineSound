@@ -8,11 +8,11 @@ import Foundation
 /// 刷新慢是 ChargeActivityController 的 minimumInterval 5 秒节流
 /// 造成的，现已降到 1 秒，所以换回静音 + 1 秒更新。
 ///
-/// 原理：循环播放一段 1 秒的近静音音频，配合 Info.plist 的 `audio`
-/// 后台模式，系统按「正在播放音频」对待，进程不被挂起，
-/// PowerMonitor 的 tick 在后台继续跑，灵动岛每秒更新。
+/// 原理：循环播放一段 1 秒的真静音音频（buffer 全零），配合
+/// Info.plist 的 `audio` 后台模式，系统按「正在播放音频」对待，
+/// 进程不被挂起，PowerMonitor 的 tick 在后台继续跑，灵动岛每秒更新。
 /// 音频会话 `.playback` + `.mixWithOthers`，不抢抖音/音乐/蓝牙的
-/// 声音和路由，振幅压到听不见。
+/// 声音和路由。真静音一个音都没有，用户明确要求用这个。
 @MainActor
 final class BackgroundKeepAlive {
     private let engine = AVAudioEngine()
@@ -45,7 +45,7 @@ final class BackgroundKeepAlive {
             try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
             try session.setActive(true)
             if buffer == nil {
-                buffer = Self.makeNearSilentBuffer()
+                buffer = Self.makeSilentBuffer()
                 if let buffer {
                     engine.connect(player, to: engine.mainMixerNode, format: buffer.format)
                 }
@@ -80,12 +80,11 @@ final class BackgroundKeepAlive {
 
     // MARK: - 内部
 
-    /// 1 秒近静音：20Hz 正弦、振幅 0.02（约 -34dB），听不见。
-    /// 1.7.10 用 100Hz/0.05 用户实测能听见，故降回 20Hz 次声波段
-    /// （手机喇叭放不出、耳朵也听不见），振幅 0.02 比 1.7.7 的
-    /// 0.0005 高 40 倍，系统应能判定在播放；
-    /// mixWithOthers 不抢其他 App 声音。循环无接缝（20 个整周期）。
-    private static func makeNearSilentBuffer() -> AVAudioPCMBuffer? {
+    /// 1 秒真静音：buffer 全零循环，一个音都没有。
+    /// 此前试过 20Hz/0.0005（岛不刷新）、100Hz/0.05（用户能听见）、
+    /// 20Hz/0.02，用户明确要求真静音：系统认的是音频会话在播放，
+    /// 不是音量大小，全零 buffer 配 mixWithOthers 不抢其他 App 声音。
+    private static func makeSilentBuffer() -> AVAudioPCMBuffer? {
         let sampleRate = 44_100.0
         guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate,
                                          channels: 2),
@@ -95,10 +94,9 @@ final class BackgroundKeepAlive {
             return nil
         }
         buffer.frameLength = AVAudioFrameCount(sampleRate)
-        for frame in 0..<Int(sampleRate) {
-            let sample = Float(sin(2 * Double.pi * 20 * Double(frame) / sampleRate)) * 0.02
-            channels[0][frame] = sample
-            channels[1][frame] = sample
+        // floatChannelData 默认未初始化，显式清零保证真静音。
+        for channel in 0..<2 {
+            channels[channel].initialize(repeating: 0, count: Int(sampleRate))
         }
         return buffer
     }
