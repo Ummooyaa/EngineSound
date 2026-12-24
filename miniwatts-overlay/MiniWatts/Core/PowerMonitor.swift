@@ -269,15 +269,16 @@ final class PowerMonitor {
             .flatMap(LiveActivityMetric.init(rawValue:)) ?? .chargingPower
         liveActivityLeftMetric = defaults.string(forKey: Self.liveActivityLeftMetricKey)
             .flatMap(LiveActivityMetric.init(rawValue:)) ?? .chargingPower
-        liveActivityRightMetric = defaults.string(forKey: Self.liveActivityRightMetricKey)
+        let storedRightMetric = defaults.string(forKey: Self.liveActivityRightMetricKey)
             .flatMap(LiveActivityMetric.init(rawValue:)) ?? .downloadSpeed
+        liveActivityRightMetric = storedRightMetric
         liveActivityRightRotate = defaults.object(forKey: Self.liveActivityRightRotateKey) as? Bool ?? false
         if let stored = defaults.stringArray(forKey: Self.liveActivityRotateMetricsKey) {
             liveActivityRotateMetrics = stored.compactMap(LiveActivityMetric.init(rawValue:))
         } else if let second = defaults.string(forKey: Self.liveActivityRightSecondMetricKey)
             .flatMap(LiveActivityMetric.init(rawValue:)) {
             // Muse改：从旧版「主读数+第二读数」迁移成打勾列表。
-            liveActivityRotateMetrics = [liveActivityRightMetric, second]
+            liveActivityRotateMetrics = [storedRightMetric, second]
                 .reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
         } else {
             liveActivityRotateMetrics = [.downloadSpeed, .batteryTemperature]
