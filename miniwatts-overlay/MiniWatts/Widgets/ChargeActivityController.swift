@@ -50,9 +50,7 @@ final class ChargeActivityController {
               selectedMetric: LiveActivityMetric,
               leftMetric: LiveActivityMetric,
               leftAutoSwitch: Bool,
-              rightMetric: LiveActivityMetric,
-              rightRotate: Bool,
-              rotateMetrics: [LiveActivityMetric],
+              rightMetrics: [LiveActivityMetric],
               always: Bool,
               temperatureUnit: TemperatureDisplayUnit,
               enabled: Bool,
@@ -72,28 +70,29 @@ final class ChargeActivityController {
         state.leftMetric = leftAutoSwitch
             ? (snapshot.externalConnected ? .chargingPower : .batteryTemperature)
             : leftMetric
-        // Muse改：右侧轮换，间隔 5 秒（rotateInterval，与 1 秒更新
-        // 节流分开）；切换后的 rightMetric 进 state，differs 比较到
-        // 变化就会在下个 tick 送出。
-        if rightRotate, rotateMetrics.count >= 2 {
-            if rotateMetrics != lastRotateMetrics {
+        // Muse改：右侧只看打勾列表，没有单独的轮换开关：勾多个每
+        // 5 秒轮换（rotateInterval，与 1 秒更新节流分开），勾一个
+        // 固定显示，一个都不勾兜底下载速度。切换后的 rightMetric
+        // 进 state，differs 比较到变化就会在下个 tick 送出。
+        if rightMetrics.count >= 2 {
+            if rightMetrics != lastRotateMetrics {
                 // Muse改：打勾列表变了，从第一个重新轮。
-                lastRotateMetrics = rotateMetrics
+                lastRotateMetrics = rightMetrics
                 rightRotateIndex = 0
                 nextRightRotateAt = .distantPast
             }
             if state.date >= nextRightRotateAt {
                 if nextRightRotateAt != .distantPast {
-                    rightRotateIndex = (rightRotateIndex + 1) % rotateMetrics.count
+                    rightRotateIndex = (rightRotateIndex + 1) % rightMetrics.count
                 }
                 nextRightRotateAt = state.date.addingTimeInterval(Self.rotateInterval)
             }
-            state.rightMetric = rotateMetrics[rightRotateIndex % rotateMetrics.count]
+            state.rightMetric = rightMetrics[rightRotateIndex % rightMetrics.count]
         } else {
             rightRotateIndex = 0
             nextRightRotateAt = .distantPast
             lastRotateMetrics = []
-            state.rightMetric = rightMetric
+            state.rightMetric = rightMetrics.first ?? .downloadSpeed
         }
         guard enabled else {
             end(with: state, dismissal: .immediate)

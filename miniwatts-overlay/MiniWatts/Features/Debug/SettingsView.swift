@@ -21,9 +21,7 @@ struct SettingsView: View {
                                      always: $monitor.showsLiveActivityAlways,
                                      leftMetric: $monitor.liveActivityLeftMetric,
                                      leftAutoSwitch: $monitor.liveActivityLeftAutoSwitch,
-                                     rightMetric: $monitor.liveActivityRightMetric,
-                                     rightRotate: $monitor.liveActivityRightRotate,
-                                     rotateMetrics: $monitor.liveActivityRotateMetrics,
+                                     rightMetrics: $monitor.liveActivityRotateMetrics,
                                      keepAlive: $monitor.keepsAliveInBackground)
                         floatingPanel(showPower: $floatingMeter.showPower,
                                       showTemperatures: $floatingMeter.showTemperatures,
@@ -107,9 +105,7 @@ struct SettingsView: View {
                               always: Binding<Bool>,
                               leftMetric: Binding<LiveActivityMetric>,
                               leftAutoSwitch: Binding<Bool>,
-                              rightMetric: Binding<LiveActivityMetric>,
-                              rightRotate: Binding<Bool>,
-                              rotateMetrics: Binding<[LiveActivityMetric]>,
+                              rightMetrics: Binding<[LiveActivityMetric]>,
                               keepAlive: Binding<Bool>) -> some View {
         Panel("Lock Screen and widgets", systemImage: "rectangle.on.rectangle") {
             VStack(alignment: .leading, spacing: 12) {
@@ -141,23 +137,20 @@ struct SettingsView: View {
                     .foregroundStyle(Color.mwMuted)
                     .fixedSize(horizontal: false, vertical: true)
 
-                sideMetricPicker(title: "灵动岛右侧", selection: rightMetric)
-
-                // Muse改：右侧自动轮换，左侧固定不动。打勾决定哪些读数参与轮换。
-                Toggle(isOn: rightRotate) {
-                    Text(verbatim: "右侧自动轮换")
-                        .font(.system(size: 14, weight: .medium))
-                }
-                .tint(.mwAccent)
-                ForEach(Self.rotateMetricOptions, id: \.metric) { option in
-                    Toggle(isOn: rotateBinding(for: option.metric, in: rotateMetrics)) {
+                // Muse改：右侧直接打勾选读数，不再有单独的右侧选择器和
+                // 轮换开关。勾一个固定显示，勾多个每 5 秒轮换，
+                // 一个都不勾兜底显示下载速度。
+                Text(verbatim: "灵动岛右侧")
+                    .font(.subheadline)
+                ForEach(Self.rightMetricOptions, id: \.metric) { option in
+                    Toggle(isOn: rightBinding(for: option.metric, in: rightMetrics)) {
                         Text(verbatim: option.label)
                             .font(.system(size: 14))
                     }
                     .tint(.mwAccent)
                     .padding(.leading, 16)
                 }
-                Text(verbatim: "打勾的读数每 5 秒轮换显示，左侧保持不变。至少打勾两个才轮换。")
+                Text(verbatim: "勾选的读数在右侧显示，勾多个每 5 秒轮换；一个都不勾显示下载速度。")
                     .font(.caption)
                     .foregroundStyle(Color.mwMuted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -225,8 +218,8 @@ struct SettingsView: View {
         }
     }
 
-    /// Muse改：右侧轮换可打勾的读数，顺序即轮换顺序。
-    private static let rotateMetricOptions: [(metric: LiveActivityMetric, label: String)] = [
+    /// Muse改：右侧可打勾的读数，顺序即轮换顺序。
+    private static let rightMetricOptions: [(metric: LiveActivityMetric, label: String)] = [
         (.chargingPower, "充电瓦数"),
         (.batteryTemperature, "电池温度"),
         (.socTemperature, "芯片温度"),
@@ -237,16 +230,16 @@ struct SettingsView: View {
         (.batteryPercent, "电量百分比"),
     ]
 
-    /// Muse改：打勾行绑定。增删后按 `rotateMetricOptions` 的固定顺序排好，
+    /// Muse改：打勾行绑定。增删后按 `rightMetricOptions` 的固定顺序排好，
     /// 轮换顺序不随打勾先后变化。
-    private func rotateBinding(for metric: LiveActivityMetric,
-                               in rotateMetrics: Binding<[LiveActivityMetric]>) -> Binding<Bool> {
+    private func rightBinding(for metric: LiveActivityMetric,
+                              in rightMetrics: Binding<[LiveActivityMetric]>) -> Binding<Bool> {
         Binding(
-            get: { rotateMetrics.wrappedValue.contains(metric) },
+            get: { rightMetrics.wrappedValue.contains(metric) },
             set: { isOn in
-                var selected = Set(rotateMetrics.wrappedValue)
+                var selected = Set(rightMetrics.wrappedValue)
                 if isOn { selected.insert(metric) } else { selected.remove(metric) }
-                rotateMetrics.wrappedValue = Self.rotateMetricOptions
+                rightMetrics.wrappedValue = Self.rightMetricOptions
                     .map(\.metric)
                     .filter { selected.contains($0) }
             }

@@ -89,7 +89,9 @@ final class PowerMonitor {
         }
     }
 
-    /// Muse改：灵动岛右侧显示什么，默认下载速度。
+    /// Muse改：旧版灵动岛右侧单选，已被打勾列表
+    /// `liveActivityRotateMetrics` 取代。字段保留只为兼容旧持久化，
+    /// 逻辑不再读它。
     var liveActivityRightMetric: LiveActivityMetric {
         didSet {
             UserDefaults.standard.set(liveActivityRightMetric.rawValue,
@@ -97,9 +99,8 @@ final class PowerMonitor {
         }
     }
 
-    /// Muse改：灵动岛右侧自动轮换，默认关。开时右侧每 5 秒依次轮换
-    /// `liveActivityRotateMetrics` 里打勾的读数，左侧不受影响
-    /// （例如左固定充电瓦数，右轮换下载速度/电池温度）。
+    /// Muse改：旧版右侧轮换开关，已取消：勾多个自动轮换。
+    /// 字段保留只为兼容旧持久化，逻辑不再读它。
     var liveActivityRightRotate: Bool {
         didSet {
             UserDefaults.standard.set(liveActivityRightRotate,
@@ -107,8 +108,9 @@ final class PowerMonitor {
         }
     }
 
-    /// Muse改：参与右侧轮换的读数（设置里打勾多选），默认下载速度+电池温度。
-    /// 少于两个时轮换不生效，右侧显示 `liveActivityRightMetric`。
+    /// Muse改：灵动岛右侧打勾选的读数，默认下载速度+电池温度。
+    /// 勾一个固定显示，勾多个每 5 秒轮换，一个都不勾兜底下载速度。
+    /// Applied by `ChargeActivityController`。
     var liveActivityRotateMetrics: [LiveActivityMetric] {
         didSet {
             UserDefaults.standard.set(liveActivityRotateMetrics.map(\.rawValue),

@@ -239,12 +239,12 @@ private struct CompactSideMetric: View {
     private var icon: String {
         switch metric {
         case .chargingPower: "bolt.fill"
-        case .batteryTemperature: "thermometer.medium"
+        case .batteryTemperature: "battery.100percent"
         case .socTemperature: "cpu"
         case .hottestTemperature: "thermometer.high"
         case .downloadSpeed: "arrow.down"
         case .batteryPercent: "battery.100percent"
-        case .displayTemperature: "display"
+        case .displayTemperature: "iphone"
         case .chargerTemperature: "bolt.square"
         }
     }
@@ -373,11 +373,11 @@ private func symbol(for metric: LiveActivityMetric) -> String {
     switch metric {
     case .chargingPower: "bolt.fill"
     case .socTemperature: "cpu"
-    case .batteryTemperature: "battery.75percent"
+    case .batteryTemperature: "battery.100percent"
     case .hottestTemperature: "thermometer.high"
     case .downloadSpeed: "arrow.down"
     case .batteryPercent: "battery.100percent"
-    case .displayTemperature: "display"
+    case .displayTemperature: "iphone"
     case .chargerTemperature: "bolt.square"
     }
 }
