@@ -7,6 +7,8 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var liveActivity = ChargeActivityController()
     @State private var widgets = WidgetPublisher()
+    // Muse改：后台静音保活，切后台时让 tick 和灵动岛更新继续跑。
+    @State private var keepAlive = BackgroundKeepAlive()
 
     var body: some View {
         TabView {
@@ -37,7 +39,7 @@ struct RootView: View {
             // stops updating views once the app is off screen, and off screen is
             // exactly where the floating meter earns its keep. Each consumer
             // throttles itself; this only hands over the reading.
-            monitor.onTick = { [liveActivity, widgets, floatingMeter] snapshot in
+            monitor.onTick = { [liveActivity, widgets, floatingMeter, keepAlive] snapshot in
                 let reading = ChargeReading(snapshot)
                 floatingMeter.render(snapshot: snapshot,
                                      thermalState: monitor.thermal.state,
@@ -51,12 +53,30 @@ struct RootView: View {
                                   enabled: monitor.showsLiveActivityWhileCharging,
                                   isForeground: UIApplication.shared.applicationState == .active)
                 widgets.publish(reading, lastSession: monitor.sessions.first)
+                // Muse改：保活自愈。悬浮表停掉时它会停用音频会话，可能顺带
+                // 掐掉静音播放；后台 tick 里发现保活没在播就重新拉起。
+                if UIApplication.shared.applicationState == .background,
+                   monitor.keepsAliveInBackground,
+                   monitor.showsLiveActivityWhileCharging,
+                   !keepAlive.isRunning {
+                    keepAlive.start()
+                }
             }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             case .active:
                 monitor.start()
+                // Muse改：回前台不需要保活了。悬浮表在跑时别停用音频会话，
+                // 免得把 PiP 一起掐掉。
+                keepAlive.stop(deactivateSession: !floatingMeter.isRunning)
+            case .inactive:
+                // Muse改：进后台前先把静音播起来。等 .background 才启动
+                // 有时来不及，系统已经准备挂起进程了。
+                if monitor.keepsAliveInBackground,
+                   monitor.showsLiveActivityWhileCharging {
+                    keepAlive.start()
+                }
             case .background:
                 // Sensor reads are pointless while suspended, so the tick stops —
                 // but an open charge session stays open. It ends when the charger
@@ -65,7 +85,12 @@ struct RootView: View {
                 // Unless the floating meter is up: PiP keeps the process running, so
                 // the sensors can still be read, the window keeps a live number on
                 // screen and the charge is recorded through a locked screen.
-                if !floatingMeter.isRunning {
+                // Muse改：保活开着且静音真的播起来了，就不暂停 tick，
+                // 灵动岛网速在后台继续更新；保活失败或没开，维持原逻辑。
+                let keepingAlive = monitor.keepsAliveInBackground
+                    && monitor.showsLiveActivityWhileCharging
+                    && keepAlive.start()
+                if !floatingMeter.isRunning && !keepingAlive {
                     monitor.pause()
                 }
                 // Last chance to leave the widget something fresh to fall back on.

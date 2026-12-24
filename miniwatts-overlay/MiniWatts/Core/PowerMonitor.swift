@@ -92,6 +92,12 @@ final class PowerMonitor {
         didSet { UserDefaults.standard.set(showsLiveActivityAlways, forKey: Self.liveActivityAlwaysKey) }
     }
 
+    /// Muse改：后台保活更新，默认开。切后台时靠静音音频保活，
+    /// tick 继续跑，灵动岛网速不冻结。Applied by `RootView`。
+    var keepsAliveInBackground: Bool {
+        didSet { UserDefaults.standard.set(keepsAliveInBackground, forKey: Self.keepsAliveKey) }
+    }
+
     /// Celsius, Fahrenheit, or whatever the system's region asks for (#25). Kept in
     /// the standard defaults like every other setting, and mirrored into the App
     /// Group's so the widget extension can follow it.
@@ -179,6 +185,7 @@ final class PowerMonitor {
     private static let liveActivityLeftMetricKey = "liveActivityLeftMetric"
     private static let liveActivityRightMetricKey = "liveActivityRightMetric"
     private static let liveActivityAlwaysKey = "showsLiveActivityAlways"
+    private static let keepsAliveKey = "keepsAliveInBackground"
     private static let liveWindow = 180
     private static let holdDebounceInterval: TimeInterval = 30
     private static let maximumRateObservationGap: TimeInterval = 120
@@ -243,6 +250,7 @@ final class PowerMonitor {
         liveActivityRightMetric = defaults.string(forKey: Self.liveActivityRightMetricKey)
             .flatMap(LiveActivityMetric.init(rawValue:)) ?? .downloadSpeed
         showsLiveActivityAlways = defaults.object(forKey: Self.liveActivityAlwaysKey) as? Bool ?? true
+        keepsAliveInBackground = defaults.object(forKey: Self.keepsAliveKey) as? Bool ?? true
         temperatureUnitSetting = defaults.string(forKey: TemperatureUnitSetting.storageKey)
             .flatMap(TemperatureUnitSetting.init(rawValue:)) ?? .automatic
         sensorServiceCount = probeService.initialServiceCount
