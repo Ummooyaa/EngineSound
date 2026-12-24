@@ -11,8 +11,8 @@ workflows:
     environment:
       xcode: latest
       vars:
-        MARKETING_VERSION: '1.7.2'
-        CURRENT_PROJECT_VERSION: '200'
+        MARKETING_VERSION: '1.7.3'
+        CURRENT_PROJECT_VERSION: '201'
     scripts:
       - name: Fetch upstream MiniWatts and overlay changes
         script: |
@@ -22,6 +22,6 @@ workflows:
       - name: Build unsigned IPA
         script: |
           cd /tmp/mw && ./scripts/build-ipa.sh
-          cp build/export/MiniWatts-unsigned.ipa $CM_BUILD_DIR/MiniWatts-1.7.2.ipa
+          cp build/export/MiniWatts-unsigned.ipa $CM_BUILD_DIR/MiniWatts-1.7.3.ipa
     artifacts:
-      - MiniWatts-1.7.2.ipa
+      - MiniWatts-1.7.3.ipa
