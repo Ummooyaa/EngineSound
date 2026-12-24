@@ -628,7 +628,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var guzhengEnv: Double = 0
     private var guzhengFreq: Double = 440
     private var guzhengPhase: Double = 0
-    private var guzhengPhase: Double = 0
     // 2.0.6 趣味模式状态（马蹄/火车/风铃/太鼓/动物/警笛共用）
     private var fxTimer: Double = 0
     private var fxIndex: Int = 0
