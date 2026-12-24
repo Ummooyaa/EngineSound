@@ -49,7 +49,7 @@ struct RootView: View {
                                   leftMetric: monitor.liveActivityLeftMetric,
                                   rightMetric: monitor.liveActivityRightMetric,
                                   rightRotate: monitor.liveActivityRightRotate,
-                                  rightSecondMetric: monitor.liveActivityRightSecondMetric,
+                                  rotateMetrics: monitor.liveActivityRotateMetrics,
                                   always: monitor.showsLiveActivityAlways,
                                   temperatureUnit: monitor.temperatureUnit,
                                   enabled: monitor.showsLiveActivityWhileCharging,

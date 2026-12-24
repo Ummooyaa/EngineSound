@@ -87,9 +87,9 @@ final class PowerMonitor {
         }
     }
 
-    /// Muse改：灵动岛右侧自动轮换，默认关。开时右侧每 5 秒在
-    /// `liveActivityRightMetric` 与 `liveActivityRightSecondMetric` 间切换，
-    /// 左侧不受影响（例如左固定充电瓦数，右轮换下载速度/电池温度）。
+    /// Muse改：灵动岛右侧自动轮换，默认关。开时右侧每 5 秒依次轮换
+    /// `liveActivityRotateMetrics` 里打勾的读数，左侧不受影响
+    /// （例如左固定充电瓦数，右轮换下载速度/电池温度）。
     var liveActivityRightRotate: Bool {
         didSet {
             UserDefaults.standard.set(liveActivityRightRotate,
@@ -97,11 +97,12 @@ final class PowerMonitor {
         }
     }
 
-    /// Muse改：灵动岛右侧轮换的第二个读数，默认电池温度。
-    var liveActivityRightSecondMetric: LiveActivityMetric {
+    /// Muse改：参与右侧轮换的读数（设置里打勾多选），默认下载速度+电池温度。
+    /// 少于两个时轮换不生效，右侧显示 `liveActivityRightMetric`。
+    var liveActivityRotateMetrics: [LiveActivityMetric] {
         didSet {
-            UserDefaults.standard.set(liveActivityRightSecondMetric.rawValue,
-                                      forKey: Self.liveActivityRightSecondMetricKey)
+            UserDefaults.standard.set(liveActivityRotateMetrics.map(\.rawValue),
+                                      forKey: Self.liveActivityRotateMetricsKey)
         }
     }
 
@@ -203,6 +204,7 @@ final class PowerMonitor {
     private static let liveActivityLeftMetricKey = "liveActivityLeftMetric"
     private static let liveActivityRightMetricKey = "liveActivityRightMetric"
     private static let liveActivityRightRotateKey = "liveActivityRightRotate"
+    private static let liveActivityRotateMetricsKey = "liveActivityRotateMetrics"
     private static let liveActivityRightSecondMetricKey = "liveActivityRightSecondMetric"
     private static let liveActivityAlwaysKey = "showsLiveActivityAlways"
     private static let keepsAliveKey = "keepsAliveInBackground"
@@ -270,8 +272,16 @@ final class PowerMonitor {
         liveActivityRightMetric = defaults.string(forKey: Self.liveActivityRightMetricKey)
             .flatMap(LiveActivityMetric.init(rawValue:)) ?? .downloadSpeed
         liveActivityRightRotate = defaults.object(forKey: Self.liveActivityRightRotateKey) as? Bool ?? false
-        liveActivityRightSecondMetric = defaults.string(forKey: Self.liveActivityRightSecondMetricKey)
-            .flatMap(LiveActivityMetric.init(rawValue:)) ?? .batteryTemperature
+        if let stored = defaults.stringArray(forKey: Self.liveActivityRotateMetricsKey) {
+            liveActivityRotateMetrics = stored.compactMap(LiveActivityMetric.init(rawValue:))
+        } else if let second = defaults.string(forKey: Self.liveActivityRightSecondMetricKey)
+            .flatMap(LiveActivityMetric.init(rawValue:)) {
+            // Muse改：从旧版「主读数+第二读数」迁移成打勾列表。
+            liveActivityRotateMetrics = [liveActivityRightMetric, second]
+                .reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+        } else {
+            liveActivityRotateMetrics = [.downloadSpeed, .batteryTemperature]
+        }
         showsLiveActivityAlways = defaults.object(forKey: Self.liveActivityAlwaysKey) as? Bool ?? true
         keepsAliveInBackground = defaults.object(forKey: Self.keepsAliveKey) as? Bool ?? true
         temperatureUnitSetting = defaults.string(forKey: TemperatureUnitSetting.storageKey)

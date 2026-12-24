@@ -21,11 +21,12 @@ final class ChargeActivityController {
     private var lastStartAttempt: Date = .distantPast
     private let networkSpeed = NetworkSpeedMonitor()
     private var lastDownloadSpeed: Double?
-    /// Muse改：右侧轮换当前是否在显示第二个读数，以及下次切换时间。
+    /// Muse改：右侧轮换当前显示列表里第几个读数，以及下次切换时间。
     /// 用状态机而不是墙钟时间片：活动更新有 5 秒节流，时间片相位对不齐时
     /// 某个读数可能整段被节流吞掉；状态机保证每个读数都真正送出去约 5 秒。
-    private var rightShowingSecond = false
+    private var rightRotateIndex = 0
     private var nextRightRotateAt: Date = .distantPast
+    private var lastRotateMetrics: [LiveActivityMetric] = []
 
     /// How long past an update its reading still counts as current. Updates go out
     /// every few seconds; this tolerates a couple of missed ones and no more.
@@ -43,7 +44,7 @@ final class ChargeActivityController {
               leftMetric: LiveActivityMetric,
               rightMetric: LiveActivityMetric,
               rightRotate: Bool,
-              rightSecondMetric: LiveActivityMetric,
+              rotateMetrics: [LiveActivityMetric],
               always: Bool,
               temperatureUnit: TemperatureDisplayUnit,
               enabled: Bool,
@@ -59,17 +60,24 @@ final class ChargeActivityController {
         state.leftMetric = leftMetric
         // Muse改：右侧轮换。间隔与活动更新节流同为 5 秒；切换后的
         // rightMetric 进 state，differs 比较到变化就会在下个可更新 tick 送出。
-        if rightRotate {
+        if rightRotate, rotateMetrics.count >= 2 {
+            if rotateMetrics != lastRotateMetrics {
+                // Muse改：打勾列表变了，从第一个重新轮。
+                lastRotateMetrics = rotateMetrics
+                rightRotateIndex = 0
+                nextRightRotateAt = .distantPast
+            }
             if state.date >= nextRightRotateAt {
                 if nextRightRotateAt != .distantPast {
-                    rightShowingSecond.toggle()
+                    rightRotateIndex = (rightRotateIndex + 1) % rotateMetrics.count
                 }
                 nextRightRotateAt = state.date.addingTimeInterval(Self.minimumInterval)
             }
-            state.rightMetric = rightShowingSecond ? rightSecondMetric : rightMetric
+            state.rightMetric = rotateMetrics[rightRotateIndex % rotateMetrics.count]
         } else {
-            rightShowingSecond = false
+            rightRotateIndex = 0
             nextRightRotateAt = .distantPast
+            lastRotateMetrics = []
             state.rightMetric = rightMetric
         }
         guard enabled else {
