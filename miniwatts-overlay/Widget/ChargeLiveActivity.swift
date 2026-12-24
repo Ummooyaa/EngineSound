@@ -56,23 +56,15 @@ struct ChargeLiveActivity: Widget {
                     .padding(.horizontal, Self.islandInset)
                 }
             } compactLeading: {
-                // Muse改：左边显示瓦数。
-                HStack(spacing: 2) {
-                    Image(systemName: "bolt.fill")
-                    Text(verbatim: shortValue(for: .chargingPower, state: state))
-                        .monospacedDigit()
-                }
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                .foregroundStyle(context.isStale ? palette.muted : tint)
+                // Muse改：左侧按设置显示，旧状态无此字段时默认充电瓦数。
+                CompactSideMetric(metric: state.leftMetric ?? .chargingPower,
+                                  state: state, palette: palette, tint: tint,
+                                  isStale: context.isStale)
             } compactTrailing: {
-                // Muse改：右边显示下载速度，不显示上传。
-                HStack(spacing: 2) {
-                    Image(systemName: "arrow.down")
-                    Text(verbatim: downloadSpeedText(state.downloadBytesPerSecond) + "/s")
-                        .monospacedDigit()
-                }
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                .foregroundStyle(context.isStale ? palette.muted : Color.cyan)
+                // Muse改：右侧按设置显示，旧状态无此字段时默认下载速度。
+                CompactSideMetric(metric: state.rightMetric ?? .downloadSpeed,
+                                  state: state, palette: palette, tint: tint,
+                                  isStale: context.isStale)
             } minimal: {
                 Image(systemName: symbol(for: state.selectedMetric))
                     .foregroundStyle(context.isStale ? palette.muted : tint)
@@ -173,7 +165,7 @@ private struct PrimaryMetricView: View {
             } else {
                 Text(label(for: .hottestTemperature))
             }
-        case .socTemperature, .batteryTemperature:
+        case .socTemperature, .batteryTemperature, .downloadSpeed, .batteryPercent:
             Text(label(for: state.selectedMetric))
         }
     }
@@ -198,7 +190,9 @@ private struct SecondaryMetrics: View {
             }
             .font(.system(size: 12, weight: .semibold, design: .rounded))
             .lineLimit(1)
-            ForEach(LiveActivityMetric.allCases.filter { $0 != state.selectedMetric }) { metric in
+            ForEach(LiveActivityMetric.allCases.filter {
+                $0 != state.selectedMetric && $0 != .downloadSpeed && $0 != .batteryPercent
+            }) { metric in
                 HStack(spacing: 4) {
                     Image(systemName: symbol(for: metric))
                         .font(.system(size: 11, weight: .semibold))
@@ -216,6 +210,59 @@ private struct SecondaryMetrics: View {
                 .accessibilityLabel(label(for: metric))
                 .accessibilityValue(Text(verbatim: formattedValue(for: metric, state: state)))
             }
+        }
+    }
+}
+
+/// Muse改：灵动岛左/右侧按设置渲染一个指标。
+private struct CompactSideMetric: View {
+    let metric: LiveActivityMetric
+    let state: ChargeActivityContentState
+    let palette: WidgetPalette
+    let tint: Color
+    let isStale: Bool
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Image(systemName: icon)
+            Text(verbatim: text)
+                .monospacedDigit()
+        }
+        .font(.system(size: 13, weight: .semibold, design: .rounded))
+        .foregroundStyle(isStale ? palette.muted : color)
+    }
+
+    private var icon: String {
+        switch metric {
+        case .chargingPower: "bolt.fill"
+        case .batteryTemperature: "thermometer.medium"
+        case .socTemperature: "cpu"
+        case .hottestTemperature: "thermometer.high"
+        case .downloadSpeed: "arrow.down"
+        case .batteryPercent: "battery.100percent"
+        }
+    }
+
+    private var text: String {
+        switch metric {
+        case .chargingPower:
+            state.reading.watts.map { oneDecimal($0) + "W" } ?? "--W"
+        case .downloadSpeed:
+            downloadSpeedText(state.downloadBytesPerSecond) + "/s"
+        case .batteryPercent:
+            state.reading.percentText
+        case .socTemperature, .batteryTemperature, .hottestTemperature:
+            shortValue(for: metric, state: state)
+        }
+    }
+
+    private var color: Color {
+        switch metric {
+        case .downloadSpeed: Color.cyan
+        case .batteryTemperature: palette.temperatureTint(state.batteryTemperature)
+        case .socTemperature: palette.temperatureTint(state.socTemperature)
+        case .hottestTemperature: palette.temperatureTint(state.hottestTemperature)
+        case .chargingPower, .batteryPercent: tint
         }
     }
 }
@@ -280,6 +327,8 @@ private func numericValue(
     case .socTemperature: return state.socTemperature.map(unit.value(fromCelsius:))
     case .batteryTemperature: return state.batteryTemperature.map(unit.value(fromCelsius:))
     case .hottestTemperature: return state.hottestTemperature.map(unit.value(fromCelsius:))
+    case .downloadSpeed: return state.downloadBytesPerSecond.map { $0 / 1024 / 1024 }
+    case .batteryPercent: return state.reading.percent.map(Double.init)
     }
 }
 
@@ -289,6 +338,8 @@ private func label(for metric: LiveActivityMetric) -> LocalizedStringKey {
     case .socTemperature: "SoC temperature"
     case .batteryTemperature: "Battery temperature"
     case .hottestTemperature: "Hottest component"
+    case .downloadSpeed: "Download speed"
+    case .batteryPercent: "Battery level"
     }
 }
 
@@ -298,6 +349,8 @@ private func shortLabel(for metric: LiveActivityMetric) -> LocalizedStringKey {
     case .socTemperature: "SoC"
     case .batteryTemperature: "Battery"
     case .hottestTemperature: "Hottest"
+    case .downloadSpeed: "Download"
+    case .batteryPercent: "Battery"
     }
 }
 
@@ -307,6 +360,8 @@ private func symbol(for metric: LiveActivityMetric) -> String {
     case .socTemperature: "cpu"
     case .batteryTemperature: "battery.75percent"
     case .hottestTemperature: "thermometer.high"
+    case .downloadSpeed: "arrow.down"
+    case .batteryPercent: "battery.100percent"
     }
 }
 
@@ -320,11 +375,18 @@ private func metricTint(
     case .socTemperature: palette.temperatureTint(state.socTemperature)
     case .batteryTemperature: palette.temperatureTint(state.batteryTemperature)
     case .hottestTemperature: palette.temperatureTint(state.hottestTemperature)
+    case .downloadSpeed: Color.cyan
+    case .batteryPercent: palette.tint(for: state.reading)
     }
 }
 
 private func unit(for metric: LiveActivityMetric) -> String {
-    metric == .chargingPower ? "W" : "°"
+    switch metric {
+    case .chargingPower: "W"
+    case .downloadSpeed: "M/s"
+    case .batteryPercent: "%"
+    case .socTemperature, .batteryTemperature, .hottestTemperature: "°"
+    }
 }
 
 private func oneDecimal(_ value: Double) -> String {

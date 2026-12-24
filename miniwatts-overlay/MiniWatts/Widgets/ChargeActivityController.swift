@@ -35,6 +35,9 @@ final class ChargeActivityController {
 
     func sync(_ snapshot: PowerSnapshot,
               selectedMetric: LiveActivityMetric,
+              leftMetric: LiveActivityMetric,
+              rightMetric: LiveActivityMetric,
+              always: Bool,
               temperatureUnit: TemperatureDisplayUnit,
               enabled: Bool,
               isForeground: Bool) {
@@ -46,12 +49,15 @@ final class ChargeActivityController {
                                       selectedMetric: selectedMetric,
                                       temperatureUnit: temperatureUnit)
         state.downloadBytesPerSecond = lastDownloadSpeed
+        state.leftMetric = leftMetric
+        state.rightMetric = rightMetric
         guard enabled else {
             end(with: state, dismissal: .immediate)
             return
         }
-        guard state.reading.externalConnected else {
-            // Leave the final state up briefly: "unplugged at 86 %" is worth a glance.
+        // Muse改：always 开时不充电也保持活动；关时维持原规矩，
+        // 拔电后留最终状态两分钟再结束。
+        guard state.reading.externalConnected || always else {
             end(with: state, dismissal: .after(state.date.addingTimeInterval(120)))
             return
         }
@@ -155,6 +161,8 @@ final class ChargeActivityController {
         let oldReading = old.reading
         let newReading = new.reading
         return old.selectedMetric != new.selectedMetric
+            || old.leftMetric != new.leftMetric
+            || old.rightMetric != new.rightMetric
             || old.temperatureUnit != new.temperatureUnit
             || oldReading.percent != newReading.percent
             || oldReading.source != newReading.source
