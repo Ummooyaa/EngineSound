@@ -20,6 +20,7 @@ struct SettingsView: View {
                                      metric: $monitor.liveActivityMetric,
                                      always: $monitor.showsLiveActivityAlways,
                                      leftMetric: $monitor.liveActivityLeftMetric,
+                                     leftAutoSwitch: $monitor.liveActivityLeftAutoSwitch,
                                      rightMetric: $monitor.liveActivityRightMetric,
                                      rightRotate: $monitor.liveActivityRightRotate,
                                      rotateMetrics: $monitor.liveActivityRotateMetrics,
@@ -105,6 +106,7 @@ struct SettingsView: View {
                               metric: Binding<LiveActivityMetric>,
                               always: Binding<Bool>,
                               leftMetric: Binding<LiveActivityMetric>,
+                              leftAutoSwitch: Binding<Bool>,
                               rightMetric: Binding<LiveActivityMetric>,
                               rightRotate: Binding<Bool>,
                               rotateMetrics: Binding<[LiveActivityMetric]>,
@@ -125,6 +127,20 @@ struct SettingsView: View {
                 .tint(.mwAccent)
 
                 sideMetricPicker(title: "灵动岛左侧", selection: leftMetric)
+                    .disabled(leftAutoSwitch.wrappedValue)
+                    .opacity(leftAutoSwitch.wrappedValue ? 0.45 : 1)
+
+                // Muse改：左侧自动切换，默认开。开时上面的左侧手动选择不生效。
+                Toggle(isOn: leftAutoSwitch) {
+                    Text(verbatim: "左侧自动切换")
+                        .font(.system(size: 14, weight: .medium))
+                }
+                .tint(.mwAccent)
+                Text(verbatim: "插电显示瓦数，不插电显示电池温度。开启时左侧手动选择不生效。")
+                    .font(.caption)
+                    .foregroundStyle(Color.mwMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+
                 sideMetricPicker(title: "灵动岛右侧", selection: rightMetric)
 
                 // Muse改：右侧自动轮换，左侧固定不动。打勾决定哪些读数参与轮换。

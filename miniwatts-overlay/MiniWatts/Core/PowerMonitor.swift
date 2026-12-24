@@ -79,6 +79,16 @@ final class PowerMonitor {
         }
     }
 
+    /// Muse改：灵动岛左侧自动切换，默认开。开时插电左侧固定显示充电瓦数、
+    /// 不插电固定显示电池温度，覆盖 `liveActivityLeftMetric` 的手动选择；
+    /// 关时左侧用手动选择。Applied by `ChargeActivityController`。
+    var liveActivityLeftAutoSwitch: Bool {
+        didSet {
+            UserDefaults.standard.set(liveActivityLeftAutoSwitch,
+                                      forKey: Self.liveActivityLeftAutoSwitchKey)
+        }
+    }
+
     /// Muse改：灵动岛右侧显示什么，默认下载速度。
     var liveActivityRightMetric: LiveActivityMetric {
         didSet {
@@ -202,6 +212,7 @@ final class PowerMonitor {
     private static let liveActivityKey = "showsLiveActivityWhileCharging"
     private static let liveActivityMetricKey = "liveActivityMetric"
     private static let liveActivityLeftMetricKey = "liveActivityLeftMetric"
+    private static let liveActivityLeftAutoSwitchKey = "liveActivityLeftAutoSwitch"
     private static let liveActivityRightMetricKey = "liveActivityRightMetric"
     private static let liveActivityRightRotateKey = "liveActivityRightRotate"
     private static let liveActivityRotateMetricsKey = "liveActivityRotateMetrics"
@@ -269,6 +280,7 @@ final class PowerMonitor {
             .flatMap(LiveActivityMetric.init(rawValue:)) ?? .chargingPower
         liveActivityLeftMetric = defaults.string(forKey: Self.liveActivityLeftMetricKey)
             .flatMap(LiveActivityMetric.init(rawValue:)) ?? .chargingPower
+        liveActivityLeftAutoSwitch = defaults.object(forKey: Self.liveActivityLeftAutoSwitchKey) as? Bool ?? true
         let storedRightMetric = defaults.string(forKey: Self.liveActivityRightMetricKey)
             .flatMap(LiveActivityMetric.init(rawValue:)) ?? .downloadSpeed
         liveActivityRightMetric = storedRightMetric

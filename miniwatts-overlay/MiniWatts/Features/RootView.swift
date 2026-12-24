@@ -47,6 +47,7 @@ struct RootView: View {
                 liveActivity.sync(snapshot,
                                   selectedMetric: monitor.liveActivityMetric,
                                   leftMetric: monitor.liveActivityLeftMetric,
+                                  leftAutoSwitch: monitor.liveActivityLeftAutoSwitch,
                                   rightMetric: monitor.liveActivityRightMetric,
                                   rightRotate: monitor.liveActivityRightRotate,
                                   rotateMetrics: monitor.liveActivityRotateMetrics,

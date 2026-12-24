@@ -42,6 +42,7 @@ final class ChargeActivityController {
     func sync(_ snapshot: PowerSnapshot,
               selectedMetric: LiveActivityMetric,
               leftMetric: LiveActivityMetric,
+              leftAutoSwitch: Bool,
               rightMetric: LiveActivityMetric,
               rightRotate: Bool,
               rotateMetrics: [LiveActivityMetric],
@@ -57,7 +58,13 @@ final class ChargeActivityController {
                                       selectedMetric: selectedMetric,
                                       temperatureUnit: temperatureUnit)
         state.downloadBytesPerSecond = lastDownloadSpeed
-        state.leftMetric = leftMetric
+        // Muse改：左侧自动切换。开时插电固定瓦数、不插电固定电池温度，
+        // 覆盖手动选择。用 externalConnected（插电）而不是 isCharging：
+        // 插着电充满/暂停充电时 isCharging 为 false，但用户要的仍是瓦数。
+        // 有效 leftMetric 进 state，differs 比较它，插拔电即触发更新。
+        state.leftMetric = leftAutoSwitch
+            ? (snapshot.externalConnected ? .chargingPower : .batteryTemperature)
+            : leftMetric
         // Muse改：右侧轮换。间隔与活动更新节流同为 5 秒；切换后的
         // rightMetric 进 state，differs 比较到变化就会在下个可更新 tick 送出。
         if rightRotate, rotateMetrics.count >= 2 {
@@ -130,7 +137,13 @@ final class ChargeActivityController {
     private func update(_ activity: Activity<ChargeActivityAttributes>,
                         with state: ChargeActivityContentState) {
         let elapsed = state.date.timeIntervalSince(lastSentAt)
-        guard elapsed >= Self.minimumInterval else { return }
+        // Muse改：插拔电是重要变化（左侧在瓦数/电池温度间切换），
+        // 绕过 5 秒节流立即送出，不等下个可更新 tick。
+        let plugChanged = lastSent.map {
+            $0.leftMetric != state.leftMetric
+                || $0.reading.externalConnected != state.reading.externalConnected
+        } ?? false
+        guard elapsed >= Self.minimumInterval || plugChanged else { return }
         if elapsed < Self.maximumInterval, let lastSent, !Self.differs(lastSent, state) { return }
         lastSent = state
         lastSentAt = state.date
@@ -195,6 +208,7 @@ final class ChargeActivityController {
             || old.temperatureUnit != new.temperatureUnit
             || oldReading.percent != newReading.percent
             || oldReading.source != newReading.source
+            || oldReading.externalConnected != newReading.externalConnected
             || oldReading.isCharging != newReading.isCharging
             || oldReading.isOnHold != newReading.isOnHold
             || oldReading.isFull != newReading.isFull
