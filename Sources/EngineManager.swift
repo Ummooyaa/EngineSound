@@ -71,6 +71,10 @@ enum VehicleType: String, CaseIterable, Identifiable {
     case policeSiren = "美式警车警笛"
     case fireSiren = "美式消防车警笛"
     case ambulanceSiren = "美式救护车警笛"
+    case tank = "坦克履带"
+    case helicopter = "直升机"
+    case f1 = "F1 赛车"
+    case steamWhistle = "蒸汽火车汽笛"
     var id: String { rawValue }
 
     var subtitle: String {
@@ -97,6 +101,10 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .policeSiren: return "Wail 长鸣扫频，公共道路慎用"
         case .fireSiren: return "Yelp 急促扫频，公共道路慎用"
         case .ambulanceSiren: return "Phaser 高速扫频，公共道路慎用"
+        case .tank: return "履带哐啷低频碾压，越快越沉"
+        case .helicopter: return "旋翼啪啪切风，越快越急"
+        case .f1: return "万五千转尖叫，35码拉满"
+        case .steamWhistle: return "汽笛长鸣 + 蒸汽机哐当"
         }
     }
     var icon: String {
@@ -123,6 +131,10 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .policeSiren: return "shield.fill"
         case .fireSiren: return "flame.fill"
         case .ambulanceSiren: return "cross.case.fill"
+        case .tank: return "shield.lefthalf.filled"
+        case .helicopter: return "fan.fill"
+        case .f1: return "flag.checkered.2.crossed"
+        case .steamWhistle: return "tram.fill"
         }
     }
     var idleRPM: Double {
@@ -149,6 +161,10 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .policeSiren: return 800
         case .fireSiren: return 800
         case .ambulanceSiren: return 800
+        case .tank: return 700
+        case .helicopter: return 1000
+        case .f1: return 4000
+        case .steamWhistle: return 700
         }
     }
     var redlineRPM: Double {
@@ -175,6 +191,10 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .policeSiren: return 8000
         case .fireSiren: return 8000
         case .ambulanceSiren: return 8000
+        case .tank: return 4500
+        case .helicopter: return 9000
+        case .f1: return 15000
+        case .steamWhistle: return 5000
         }
     }
     /// 基频倍率：baseFreq = rpm/60 * k（按听感调校，缸数越多越高）
@@ -202,6 +222,10 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .policeSiren: return 1.0
         case .fireSiren: return 1.0
         case .ambulanceSiren: return 1.0
+        case .tank: return 1.0
+        case .helicopter: return 1.0
+        case .f1: return 3.0
+        case .steamWhistle: return 1.0
         }
     }
 
@@ -233,6 +257,10 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .policeSiren: return Array(repeating: 90, count: 8)
         case .fireSiren: return Array(repeating: 90, count: 8)
         case .ambulanceSiren: return Array(repeating: 90, count: 8)
+        case .tank: return [150, 30, 150, 30, 150, 30, 150, 30]
+        case .helicopter: return Array(repeating: 90, count: 8)
+        case .f1: return Array(repeating: 90, count: 8)
+        case .steamWhistle: return [180, 180, 180, 180]
         }
     }
     /// 排气管共振峰（频率 Hz, Q 值, 增益）：排气管长度决定的固定共振，
@@ -261,6 +289,10 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .policeSiren: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
         case .fireSiren: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
         case .ambulanceSiren: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
+        case .tank: return [(38, 6, 1.0), (76, 5, 0.85), (152, 4, 0.5), (304, 3, 0.15)]
+        case .helicopter: return [(60, 6, 0.9), (120, 5, 0.7), (240, 4, 0.4), (480, 3, 0.1)]
+        case .f1: return [(110, 6, 1.0), (220, 5, 0.8), (440, 4, 0.5), (880, 3, 0.15)]
+        case .steamWhistle: return [(45, 6, 1.0), (90, 5, 0.8), (180, 4, 0.5), (360, 3, 0.15)]
         }
     }
     /// 消音器低通基频：涡轮车最闷，摩托/超跑最通透
@@ -288,6 +320,10 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .policeSiren: return 600
         case .fireSiren: return 600
         case .ambulanceSiren: return 600
+        case .tank: return 480
+        case .helicopter: return 700
+        case .f1: return 1600
+        case .steamWhistle: return 550
         }
     }
     /// 进气噪声强度（油门开度决定，节气门全开时最明显）
@@ -309,6 +345,10 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .policeSiren: return 0.2
         case .fireSiren: return 0.2
         case .ambulanceSiren: return 0.2
+        case .tank: return 0.3
+        case .helicopter: return 0.3
+        case .f1: return 0.3
+        case .steamWhistle: return 0.3
         }
     }
     /// 机械噪声强度（气门/链条/风扇，杜卡迪和保时捷最明显）
@@ -334,6 +374,10 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .policeSiren: return 0.1
         case .fireSiren: return 0.1
         case .ambulanceSiren: return 0.1
+        case .tank: return 0.2
+        case .helicopter: return 0.2
+        case .f1: return 0.2
+        case .steamWhistle: return 0.2
         }
     }
     /// 排气脉冲宽度（毫秒）：大排量低转脉冲宽厚，高转小排量脉冲尖锐
@@ -361,6 +405,10 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .policeSiren: return 4.0
         case .fireSiren: return 4.0
         case .ambulanceSiren: return 4.0
+        case .tank: return 5.0
+        case .helicopter: return 3.0
+        case .f1: return 1.4
+        case .steamWhistle: return 5.0
         }
     }
     /// 输出增益平衡（脉冲密的车型单脉冲能量小，补回来）
@@ -380,6 +428,10 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .policeSiren: return 0.30
         case .fireSiren: return 0.30
         case .ambulanceSiren: return 0.30
+        case .tank: return 0.9
+        case .helicopter: return 0.5
+        case .f1: return 1.0
+        case .steamWhistle: return 0.6
         default: return 1.0
         }
     }
@@ -1635,6 +1687,10 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             case .policeSiren: bassWeight = 0.8
             case .fireSiren: bassWeight = 0.8
             case .ambulanceSiren: bassWeight = 0.8
+            case .tank: bassWeight = 1.2
+            case .helicopter: bassWeight = 1.0
+            case .f1: bassWeight = 0.95
+            case .steamWhistle: bassWeight = 1.1
             }
             let subFreq = 18 + 42 * (1 - exp(-max(0, baseFreq) / 90))
             // 怠速就有沉底轰鸣，油门越深低音越猛；倒车收一点（保哔声清楚）。
@@ -1838,6 +1894,44 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     self.fxPhase += 2 * .pi * sirenFreq / sampleRate
                     if self.fxPhase > 2 * .pi * 1000 { self.fxPhase.formTruncatingRemainder(dividingBy: 2 * .pi) }
                     sample += sin(self.fxPhase) * 0.13 * (0.45 + 0.55 * intensity)
+                }
+                if engineSoundOn && (veh == .tank || veh == .helicopter || veh == .steamWhistle) {
+                    // 2.0.6 坦克履带哐啷 / 直升机旋翼啪啪 / 蒸汽汽笛长鸣，随速度变密变急，纯正弦防滋
+                    let intensity = min(1, sharpness * 0.85 + thr * 0.35)
+                    self.fxTimer -= 1 / sampleRate
+                    if self.fxTimer <= 0 {
+                        self.fxIndex += 1
+                        self.fxEnv = 0.6 + 0.4 * intensity
+                        self.fxPhase = 0
+                        switch veh {
+                        case .tank:
+                            self.fxFreq = 62 + Double(self.fxIndex % 3) * 14
+                            self.fxTimer = 0.34 - 0.24 * intensity
+                        case .helicopter:
+                            self.fxFreq = 95
+                            self.fxTimer = 0.16 - 0.10 * intensity
+                        default:
+                            self.fxFreq = 68
+                            self.fxTimer = 0.55 - 0.40 * intensity
+                        }
+                    }
+                    self.fxPhase += 2 * .pi * self.fxFreq / sampleRate
+                    if self.fxPhase > 2 * .pi * 1000 { self.fxPhase.formTruncatingRemainder(dividingBy: 2 * .pi) }
+                    sample += (sin(self.fxPhase) * 0.65 + sin(self.fxPhase * 2) * 0.20) * self.fxEnv * 0.20
+                    self.fxEnv *= exp(-1 / (sampleRate * 0.14))
+                    if veh == .steamWhistle {
+                        // 蒸汽汽笛：双音长鸣随油门涨，怠速轻鸣
+                        self.sirenTime += 1 / sampleRate
+                        let wob = 1 + 0.006 * sin(2 * .pi * 5 * self.sirenTime)
+                        sample += (sin(2 * .pi * 466 * wob * self.sirenTime) * 0.6
+                            + sin(2 * .pi * 622 * wob * self.sirenTime) * 0.4) * 0.07 * (0.35 + 0.65 * thr)
+                    }
+                    if veh == .helicopter {
+                        // 涡轴啸声底衬
+                        sample += sin(self.phase2) * 0.008 * (0.3 + 0.7 * intensity)
+                        self.phase2 += 2 * .pi * (700 + 500 * intensity) / sampleRate
+                        if self.phase2 > 2 * .pi * 1000 { self.phase2.formTruncatingRemainder(dividingBy: 2 * .pi) }
+                    }
                 }
                 if engineSoundOn && veh == .ducati && thr < 0.35 {
                     // 干式离合哒哒声：怠速/低油门时随机敲击
