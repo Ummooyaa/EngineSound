@@ -62,6 +62,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
     case kawasaki = "川崎四缸"
     case ducati = "杜卡迪 L 双缸"
     case jet = "喷气飞机"
+    case guzheng = "古筝"
     var id: String { rawValue }
 
     var subtitle: String {
@@ -79,6 +80,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .kawasaki: return "直列四缸，万五千转尖叫"
         case .ducati: return "L 双缸脉冲 + 干式离合哒哒"
         case .jet: return "涡轮轰鸣 + 啸叫爬升，起飞推力感"
+        case .guzheng: return "怠速慢拨弦喝茶意境，跑起来十面埋伏"
         }
     }
     var icon: String {
@@ -96,6 +98,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .kawasaki: return "speedometer"
         case .ducati: return "heart.fill"
         case .jet: return "airplane"
+        case .guzheng: return "music.note"
         }
     }
     var idleRPM: Double {
@@ -113,6 +116,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .kawasaki: return 1300
         case .ducati: return 1200
         case .jet: return 1200
+        case .guzheng: return 800
         }
     }
     var redlineRPM: Double {
@@ -130,6 +134,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .kawasaki: return 15500
         case .ducati: return 10500
         case .jet: return 12000
+        case .guzheng: return 8000
         }
     }
     /// 基频倍率：baseFreq = rpm/60 * k（按听感调校，缸数越多越高）
@@ -148,6 +153,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .kawasaki: return 2.0
         case .ducati: return 1.0
         case .jet: return 1.0
+        case .guzheng: return 1.0
         }
     }
 
@@ -170,6 +176,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .kawasaki: return Array(repeating: 180, count: 4)        // 直列四缸均匀尖叫
         case .ducati: return [270, 450]                               // 90° L 双缸
         case .jet: return Array(repeating: 30, count: 24)             // 2.0.6 喷气：无点火脉冲感，密间隔均匀激励成连续涡轮轰鸣
+        case .guzheng: return Array(repeating: 90, count: 8)          // 古筝：引擎脉冲只作低频底衬，主体是拨弦层
         }
     }
     /// 排气管共振峰（频率 Hz, Q 值, 增益）：排气管长度决定的固定共振，
@@ -189,6 +196,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .kawasaki: return [(130, 6, 1.0), (260, 5, 0.8), (520, 4, 0.5), (1040, 3, 0.3)]
         case .ducati: return [(65, 6, 1.0), (130, 5, 0.8), (260, 4, 0.5), (520, 3, 0.3)]
         case .jet: return [(42, 6, 1.0), (84, 5, 0.85), (168, 4, 0.5), (336, 3, 0.15)]  // 低频喷流轰鸣为主，高频峰压低防滋
+        case .guzheng: return [(55, 6, 0.8), (110, 5, 0.6), (220, 4, 0.35), (440, 3, 0.1)]
         }
     }
     /// 消音器低通基频：涡轮车最闷，摩托/超跑最通透
@@ -207,6 +215,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .kawasaki: return 1900
         case .ducati: return 1200
         case .jet: return 520
+        case .guzheng: return 700
         }
     }
     /// 进气噪声强度（油门开度决定，节气门全开时最明显）
@@ -219,6 +228,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .lamboV10, .kawasaki: return 0.9
         case .harley: return 0.4
         case .jet: return 0.9
+        case .guzheng: return 0.2
         }
     }
     /// 机械噪声强度（气门/链条/风扇，杜卡迪和保时捷最明显）
@@ -235,6 +245,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .kawasaki: return 0.45
         case .ducati: return 0.8
         case .jet: return 0.2
+        case .guzheng: return 0.1
         }
     }
     /// 排气脉冲宽度（毫秒）：大排量低转脉冲宽厚，高转小排量脉冲尖锐
@@ -253,6 +264,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .kawasaki: return 1.6
         case .ducati: return 2.8
         case .jet: return 6.0
+        case .guzheng: return 4.0
         }
     }
     /// 输出增益平衡（脉冲密的车型单脉冲能量小，补回来）
@@ -263,6 +275,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .motorcycle: return 0.8
         case .harley, .ducati: return 0.8
         case .jet: return 0.9
+        case .guzheng: return 0.35
         default: return 1.0
         }
     }
@@ -453,6 +466,12 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var excLP: Double = 0
     private var pulseMeanLP: Double = 0   // 1.8.1 脉冲激励慢均值，直达脉冲层取偏差
     private var tickEnv: Double = 0
+    // 2.0.6 古筝拨弦状态
+    private var guzhengTimer: Double = 0
+    private var guzhengIndex: Int = 0
+    private var guzhengEnv: Double = 0
+    private var guzhengFreq: Double = 440
+    private var guzhengPhase: Double = 0
     // 2.0.2 防滋：直达脉冲低通 + 主输出去滋低通（左右声道）
     private var directLP1: Double = 0
     private var directLP2: Double = 0
@@ -1495,6 +1514,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             case .kawasaki: bassWeight = 0.9
             case .ducati: bassWeight = 1.0
             case .jet: bassWeight = 1.15
+            case .guzheng: bassWeight = 0.9
             }
             let subFreq = 18 + 42 * (1 - exp(-max(0, baseFreq) / 90))
             // 怠速就有沉底轰鸣，油门越深低音越猛；倒车收一点（保哔声清楚）。
@@ -1624,6 +1644,31 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     sample += sin(self.phase2 * 2) * 0.004 * thr * sharpness
                     self.phase2 += 2 * .pi * jetFreq / sampleRate
                     if self.phase2 > 2 * .pi * 1000 { self.phase2.formTruncatingRemainder(dividingBy: 2 * .pi) }
+                }
+                if engineSoundOn && veh == .guzheng {
+                    // 2.0.6 古筝：怠速/停车慢拨弦（约1.4秒一音，喝茶意境），
+                    // 速度越快拨弦越密越激烈（最快约0.09秒一音，十面埋伏式轮指琶音）。
+                    // 五声音阶 D 调，纯正弦谐波拨弦衰减，无噪声层防莎莎。
+                    let intensity = min(1, sharpness * 0.85 + thr * 0.35)
+                    self.guzhengTimer -= 1 / sampleRate
+                    if self.guzhengTimer <= 0 {
+                        let scale = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99, 880.0]
+                        let slowPattern = [3, 4, 5, 4, 2, 3, 1, 2]
+                        let fastPattern = [0, 2, 4, 5, 7, 5, 4, 2, 4, 5, 4, 2, 1, 2, 4, 2]
+                        let pattern = intensity > 0.45 ? fastPattern : slowPattern
+                        self.guzhengIndex = (self.guzhengIndex + 1) % pattern.count
+                        self.guzhengFreq = scale[pattern[self.guzhengIndex]]
+                        self.guzhengEnv = 0.55 + 0.45 * intensity
+                        self.guzhengPhase = 0
+                        self.guzhengTimer = 1.4 - 1.31 * intensity * intensity
+                    }
+                    self.guzhengPhase += 2 * .pi * self.guzhengFreq / sampleRate
+                    if self.guzhengPhase > 2 * .pi * 1000 { self.guzhengPhase.formTruncatingRemainder(dividingBy: 2 * .pi) }
+                    let pluck = sin(self.guzhengPhase) * 0.60
+                        + sin(self.guzhengPhase * 2) * 0.22
+                        + sin(self.guzhengPhase * 3) * 0.08
+                    sample += pluck * self.guzhengEnv * 0.20
+                    self.guzhengEnv *= exp(-1 / (sampleRate * (0.55 - 0.35 * intensity)))
                 }
                 if engineSoundOn && veh == .ducati && thr < 0.35 {
                     // 干式离合哒哒声：怠速/低油门时随机敲击
