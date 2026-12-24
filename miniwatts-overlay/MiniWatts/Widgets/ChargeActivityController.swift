@@ -27,6 +27,12 @@ final class ChargeActivityController {
     private var rightRotateIndex = 0
     private var nextRightRotateAt: Date = .distantPast
     private var lastRotateMetrics: [LiveActivityMetric] = []
+    /// Muse改：瓦数平滑。原始瓦数每秒跳，用户嫌烦；显示瓦数每 5 秒
+    /// 用这段时间平均值更新一次，右侧网速/温度仍 1 秒更新。
+    private var displayWatts: Double?
+    private var wattsSamples: [Double] = []
+    private var wattsWindowStart: Date = .distantPast
+    private var lastExternalConnected: Bool?
 
     /// How long past an update its reading still counts as current. Updates go out
     /// every few seconds; this tolerates a couple of missed ones and no more.
@@ -63,6 +69,28 @@ final class ChargeActivityController {
                                       selectedMetric: selectedMetric,
                                       temperatureUnit: temperatureUnit)
         state.downloadBytesPerSecond = lastDownloadSpeed
+        // Muse改：瓦数 5 秒平均平滑，插拔电立即重置用当前值。
+        if let watts = state.reading.watts {
+            let plugChanged = lastExternalConnected != nil
+                && lastExternalConnected != snapshot.externalConnected
+            if displayWatts == nil || plugChanged {
+                displayWatts = watts
+                wattsSamples = [watts]
+                wattsWindowStart = state.date
+            } else {
+                wattsSamples.append(watts)
+                if state.date.timeIntervalSince(wattsWindowStart) >= 5 {
+                    displayWatts = wattsSamples.reduce(0, +) / Double(wattsSamples.count)
+                    wattsSamples = [watts]
+                    wattsWindowStart = state.date
+                }
+            }
+            state.reading.watts = displayWatts
+        } else {
+            displayWatts = nil
+            wattsSamples = []
+        }
+        lastExternalConnected = snapshot.externalConnected
         // Muse改：左侧自动切换。开时插电固定瓦数、不插电固定电池温度，
         // 覆盖手动选择。用 externalConnected（插电）而不是 isCharging：
         // 插着电充满/暂停充电时 isCharging 为 false，但用户要的仍是瓦数。
