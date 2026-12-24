@@ -12,7 +12,7 @@
 
 ## English
 
-EngineSound turns your e-bike into a sports car. GPS speed 0-35 km/h maps directly to revs (35 = redline, no gears — e-bikes have none; optional shift sound effect). Fourteen vehicles: V8 muscle, V12 supercar, motorcycle, turbo four-cylinder with blow-off valve, Lamborghini V10, Maserati V8, Ferrari V12, Porsche flat-six, Dodge Hellcat supercharged, Harley V-twin, Kawasaki inline-four, Ducati L-twin, jet aircraft, guzheng. Reverse beeper (manual switch, GPS cannot tell reverse) plus CoreMotion accelerometer fusion: launch/acceleration/braking/reverse detection and low-speed speed estimation. Connect a Bluetooth speaker for the full effect.
+EngineSound turns your e-bike into a sports car. GPS speed 0-35 km/h maps directly to revs (35 = redline, no gears — e-bikes have none; optional shift sound effect). Twenty-two vehicles: V8 muscle, V12 supercar, motorcycle, turbo four-cylinder with blow-off valve, Lamborghini V10, Maserati V8, Ferrari V12, Porsche flat-six, Dodge Hellcat supercharged, Harley V-twin, Kawasaki inline-four, Ducati L-twin, jet aircraft, guzheng, horse hooves, train clatter, wind chime, taiko drums, animal calls, US police/fire/ambulance sirens (use with caution on public roads). Reverse beeper (manual switch, GPS cannot tell reverse) plus CoreMotion accelerometer fusion: launch/acceleration/braking/reverse detection and low-speed speed estimation. Connect a Bluetooth speaker for the full effect.
 
 ### Features
 - **GPS drive mode**: speed → RPM directly (0-35 km/h, optional shift effect); acceleration shapes the throttle feel
@@ -49,7 +49,7 @@ This project is open source under the MIT License — free for everyone to use, 
 
 ## 中文
 
-声浪模拟把你的电瓶车变成跑车：GPS 时速 0~35 直接映射转速（35 码拉满红线，电瓶车无换挡，换挡音效可选默认关）。十四种车型：V8 肌肉、V12 超跑、摩托车、涡轮四缸（泄压阀）、兰博基尼 V10、玛莎拉蒂 V8、法拉利 V12、保时捷水平六缸、道奇地狱猫（机械增压）、哈雷 V 双缸、川崎四缸、杜卡迪 L 双缸、喷气飞机、古筝。带倒车哔哔提示音（手动开关，GPS 分不清倒车）和加速度计融合识别。接蓝牙音响效果最佳。
+声浪模拟把你的电瓶车变成跑车：GPS 时速 0~35 直接映射转速（35 码拉满红线，电瓶车无换挡，换挡音效可选默认关）。二十二种车型：V8 肌肉、V12 超跑、摩托车、涡轮四缸（泄压阀）、兰博基尼 V10、玛莎拉蒂 V8、法拉利 V12、保时捷水平六缸、道奇地狱猫（机械增压）、哈雷 V 双缸、川崎四缸、杜卡迪 L 双缸、喷气飞机、古筝、马蹄声、火车哐当、风铃、太鼓鼓点、动物叫声、美式警车/消防车/救护车警笛（公共道路慎用）。带倒车哔哔提示音（手动开关，GPS 分不清倒车）和加速度计融合识别。接蓝牙音响效果最佳。
 
 ### 功能
 - **GPS 车速模式**：时速 0~35 直接映射转速（换挡音效可选）；加速度决定油门感，猛加速更炸
@@ -84,7 +84,7 @@ XcodeGen 生成工程，GitHub Actions 自动打包未签名 IPA 并发布到 Re
 ### 版本记录
 | 版本 | 内容 |
 |---|---|
-| 2.0.6 | 新增喷气飞机声浪（低频喷流轰鸣拉满 + 涡轮啸叫随油门爬升）与古筝模式（怠速慢拨弦喝茶意境，跑起来十面埋伏式快拨，越快越激烈），沿用 2.0.5 防滋参数（强低通、留余量、无莎莎噪声层）；删除根目录重复文件 |
+| 2.0.6 | 新增喷气飞机声浪（低频喷流轰鸣拉满 + 涡轮啸叫随油门爬升）、古筝模式（怠速慢拨弦喝茶意境，跑起来十面埋伏式快拨）、马蹄/火车哐当/风铃/太鼓/动物叫声（随速度变密变激烈）与美式警车/消防/救护警笛（随速度变调，公共道路慎用），沿用 2.0.5 防滋参数（强低通、留余量、无莎莎噪声层）；删除根目录重复文件 |
 
 <div align="center">
 
