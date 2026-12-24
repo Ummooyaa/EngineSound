@@ -1,18 +1,27 @@
 workflows:
   ios-build:
-    name: Build EngineSound IPA
+    name: Build MiniWatts IPA
     max_build_duration: 30
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: 'miniwatts-build'
+          include: true
     environment:
       xcode: latest
+      vars:
+        MARKETING_VERSION: '1.7.2'
+        CURRENT_PROJECT_VERSION: '200'
     scripts:
-      - name: Install XcodeGen
-        script: brew install xcodegen
-      - name: Generate project
-        script: xcodegen generate
+      - name: Fetch upstream MiniWatts and overlay changes
+        script: |
+          curl -sL https://codeload.github.com/ResistanceTo/MiniWatts/tar.gz/f39623f3bc4c7dc6ea436c2392499ee51a4d657e -o /tmp/mw.tar.gz
+          mkdir -p /tmp/mw && tar xzf /tmp/mw.tar.gz -C /tmp/mw --strip-components=1
+          cp -R miniwatts-overlay/. /tmp/mw/
       - name: Build unsigned IPA
         script: |
-          xcodebuild -project EngineSound.xcodeproj -scheme EngineSound -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
-          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
-          mkdir -p Payload && cp -R "$APP_PATH" Payload/ && zip -r EngineSound.ipa Payload
+          cd /tmp/mw && ./scripts/build-ipa.sh
+          cp build/export/MiniWatts-unsigned.ipa $CM_BUILD_DIR/MiniWatts-1.7.2.ipa
     artifacts:
-      - EngineSound.ipa
+      - MiniWatts-1.7.2.ipa
