@@ -52,6 +52,8 @@ struct RideRecord: Codable, Identifiable, Equatable {
 enum VehicleType: String, CaseIterable, Identifiable {
     case v8 = "V8 肌肉"
     case v12 = "V12 超跑"
+    case v12Deep = "V12 下潜版"      // Claude修：新增
+    case subaru = "斯巴鲁水平对置"    // Claude修：新增
     case motorcycle = "摩托车"
     case turbo4 = "涡轮四缸"
     case lamboV10 = "兰博基尼 V10"
@@ -64,8 +66,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
     case ducati = "杜卡迪 L 双缸"
     case jet = "喷气飞机"
     case guzheng = "古筝"
-    case horse = "马蹄声"
-    case train = "火车哐当"
     case windChime = "风铃"
     case taiko = "太鼓鼓点"
     case animal = "动物叫声"
@@ -74,7 +74,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
     case policeSiren = "美式警车警笛"
     case fireSiren = "美式消防车警笛"
     case ambulanceSiren = "美式救护车警笛"
-    case tank = "坦克履带"
     case helicopter = "直升机"
     case f1 = "F1 赛车"
     case steamWhistle = "蒸汽火车汽笛"
@@ -83,7 +82,9 @@ enum VehicleType: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .v8: return "低沉轰鸣，美式肌肉"
+        case .subaru: return "咕噜咕噜不均匀节奏，低沉水平对置"
         case .v12: return "高转尖叫，超跑声浪"
+        case .v12Deep: return "V12 原声 + 43Hz 下潜"
         case .motorcycle: return "万转咆哮，仿赛摩托"
         case .turbo4: return "涡轮哨声 + 泄压阀"
         case .lamboV10: return "自然吸气 V10，撕裂尖啸"
@@ -96,8 +97,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .ducati: return "L 双缸脉冲 + 干式离合哒哒"
         case .jet: return "涡轮轰鸣 + 啸叫爬升，起飞推力感"
         case .guzheng: return "怠速慢拨弦喝茶意境，跑起来十面埋伏"
-        case .horse: return "哒哒马蹄，越快越奔腾"
-        case .train: return "哐当哐当铁轨声，越快越密"
         case .windChime: return "清脆风铃，速度越快越欢"
         case .taiko: return "咚咚太鼓，越快越燃"
         case .animal: return "小动物叫声轮换，越快越热闹"
@@ -106,7 +105,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .policeSiren: return "Wail 长鸣扫频，公共道路慎用"
         case .fireSiren: return "Yelp 急促扫频，公共道路慎用"
         case .ambulanceSiren: return "Phaser 高速扫频，公共道路慎用"
-        case .tank: return "履带哐啷低频碾压，越快越沉"
         case .helicopter: return "旋翼啪啪切风，越快越急"
         case .f1: return "万五千转尖叫，35码拉满"
         case .steamWhistle: return "汽笛长鸣 + 蒸汽机哐当"
@@ -115,7 +113,9 @@ enum VehicleType: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .v8: return "car.fill"
+        case .subaru: return "car.side.fill"
         case .v12: return "flag.checkered"
+        case .v12Deep: return "waveform.path"
         case .motorcycle: return "motorcycle.fill"
         case .turbo4: return "wind"
         case .lamboV10: return "bolt.fill"
@@ -128,8 +128,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .ducati: return "heart.fill"
         case .jet: return "airplane"
         case .guzheng: return "music.note"
-        case .horse: return "pawprint.fill"
-        case .train: return "tram.fill"
         case .windChime: return "bell.fill"
         case .taiko: return "circle.circle.fill"
         case .animal: return "cat.fill"
@@ -138,7 +136,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .policeSiren: return "shield.fill"
         case .fireSiren: return "flame.fill"
         case .ambulanceSiren: return "cross.case.fill"
-        case .tank: return "shield.lefthalf.filled"
         case .helicopter: return "fan.fill"
         case .f1: return "flag.checkered.2.crossed"
         case .steamWhistle: return "tram.fill"
@@ -147,7 +144,8 @@ enum VehicleType: String, CaseIterable, Identifiable {
     var idleRPM: Double {
         switch self {
         case .v8: return 800
-        case .v12: return 900
+        case .subaru: return 750
+        case .v12, .v12Deep: return 900
         case .motorcycle: return 1400
         case .turbo4: return 850
         case .lamboV10: return 1000
@@ -160,8 +158,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .ducati: return 1200
         case .jet: return 1200
         case .guzheng: return 800
-        case .horse: return 800
-        case .train: return 800
         case .windChime: return 800
         case .taiko: return 800
         case .animal: return 800
@@ -169,7 +165,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .policeSiren: return 800
         case .fireSiren: return 800
         case .ambulanceSiren: return 800
-        case .tank: return 700
         case .helicopter: return 1000
         case .f1: return 4000
         case .steamWhistle: return 700
@@ -178,7 +173,8 @@ enum VehicleType: String, CaseIterable, Identifiable {
     var redlineRPM: Double {
         switch self {
         case .v8: return 7500
-        case .v12: return 9000
+        case .subaru: return 7000
+        case .v12, .v12Deep: return 9000
         case .motorcycle: return 14000
         case .turbo4: return 7000
         case .lamboV10: return 8500
@@ -191,8 +187,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .ducati: return 10500
         case .jet: return 12000
         case .guzheng: return 8000
-        case .horse: return 8000
-        case .train: return 8000
         case .windChime: return 8000
         case .taiko: return 8000
         case .animal: return 8000
@@ -200,7 +194,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .policeSiren: return 8000
         case .fireSiren: return 8000
         case .ambulanceSiren: return 8000
-        case .tank: return 4500
         case .helicopter: return 9000
         case .f1: return 15000
         case .steamWhistle: return 5000
@@ -210,7 +203,8 @@ enum VehicleType: String, CaseIterable, Identifiable {
     var firingK: Double {
         switch self {
         case .v8: return 2.0
-        case .v12: return 3.0
+        case .subaru: return 2.0
+        case .v12, .v12Deep: return 3.0
         case .motorcycle: return 2.0
         case .turbo4: return 2.0
         case .lamboV10: return 2.5
@@ -223,8 +217,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .ducati: return 1.0
         case .jet: return 1.0
         case .guzheng: return 1.0
-        case .horse: return 1.0
-        case .train: return 1.0
         case .windChime: return 1.0
         case .taiko: return 1.0
         case .animal: return 1.0
@@ -232,10 +224,26 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .policeSiren: return 1.0
         case .fireSiren: return 1.0
         case .ambulanceSiren: return 1.0
-        case .tank: return 1.0
         case .helicopter: return 1.0
         case .f1: return 3.0
         case .steamWhistle: return 1.0
+        }
+    }
+
+    // Claude修：哪些车型叠加 43Hz 下潜层。原版 V12、喷气、趣味/警笛/直升机/汽笛不加。
+    var hasDeepLayer: Bool {
+        switch self {
+        case .v8, .v12Deep, .subaru, .motorcycle, .turbo4, .lamboV10, .maseratiV8, .ferrariV12,
+             .porscheFlat6, .hellcat, .harley, .kawasaki, .ducati, .f1: return true
+        default: return false
+        }
+    }
+    // Claude修：35 码/满油门只拉到“怠速→红线”的这个比例，避免高转把声音拉尖变形。想调就改这里。
+    var revRange: Double {
+        if !hasDeepLayer { return 1.0 }
+        switch self {
+        case .motorcycle, .kawasaki, .f1: return 0.65
+        default: return 0.5
         }
     }
 
@@ -246,7 +254,8 @@ enum VehicleType: String, CaseIterable, Identifiable {
     var firingIntervals: [Double] {
         switch self {
         case .v8: return [135, 45, 135, 45, 135, 45, 135, 45]        // 十字曲轴 V8，两侧排气不均匀
-        case .v12: return Array(repeating: 60, count: 12)             // V12 均匀点火，丝滑
+        case .subaru: return [225, 135, 180, 180]      // 按听感做的长短间隔，不是真车点火顺序
+        case .v12, .v12Deep: return Array(repeating: 60, count: 12)             // V12 均匀点火，丝滑
         case .motorcycle: return [270, 180, 90, 180]                  // 十字曲轴仿赛（R1 式）
         case .turbo4: return Array(repeating: 180, count: 4)
         case .lamboV10: return [90, 54, 90, 54, 90, 54, 90, 54, 90, 54] // V10 不均匀点火
@@ -259,8 +268,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .ducati: return [270, 450]                               // 90° L 双缸
         case .jet: return Array(repeating: 30, count: 24)             // 2.0.6 喷气：无点火脉冲感，密间隔均匀激励成连续涡轮轰鸣
         case .guzheng: return Array(repeating: 90, count: 8)          // 古筝：引擎脉冲只作低频底衬，主体是拨弦层
-        case .horse: return Array(repeating: 90, count: 8)
-        case .train: return Array(repeating: 90, count: 8)
         case .windChime: return Array(repeating: 90, count: 8)
         case .taiko: return Array(repeating: 90, count: 8)
         case .animal: return Array(repeating: 90, count: 8)
@@ -268,7 +275,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .policeSiren: return Array(repeating: 90, count: 8)
         case .fireSiren: return Array(repeating: 90, count: 8)
         case .ambulanceSiren: return Array(repeating: 90, count: 8)
-        case .tank: return [150, 30, 150, 30, 150, 30, 150, 30]
         case .helicopter: return Array(repeating: 90, count: 8)
         case .f1: return Array(repeating: 90, count: 8)
         case .steamWhistle: return [180, 180, 180, 180]
@@ -279,7 +285,8 @@ enum VehicleType: String, CaseIterable, Identifiable {
     var exhaustResonances: [(Double, Double, Double)] {
         switch self {
         case .v8: return [(48, 6, 1.0), (96, 5, 0.8), (190, 4, 0.5), (380, 3, 0.15)]
-        case .v12: return [(90, 6, 1.0), (180, 5, 0.8), (360, 4, 0.5), (720, 3, 0.15)]
+        case .subaru: return [(55, 6, 1.0), (110, 5, 0.8), (220, 4, 0.5), (440, 3, 0.2)]
+        case .v12, .v12Deep: return [(90, 6, 1.0), (180, 5, 0.8), (360, 4, 0.5), (720, 3, 0.15)]
         case .motorcycle: return [(120, 6, 1.0), (240, 5, 0.8), (480, 4, 0.5), (960, 3, 0.15)]
         case .turbo4: return [(70, 6, 1.0), (140, 5, 0.8), (280, 4, 0.5), (560, 3, 0.3)]
         case .lamboV10: return [(100, 6, 1.0), (200, 5, 0.8), (400, 4, 0.5), (800, 3, 0.15)]
@@ -292,8 +299,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .ducati: return [(65, 6, 1.0), (130, 5, 0.8), (260, 4, 0.5), (520, 3, 0.3)]
         case .jet: return [(42, 6, 1.0), (84, 5, 0.85), (168, 4, 0.5), (336, 3, 0.15)]  // 低频喷流轰鸣为主，高频峰压低防滋
         case .guzheng: return [(55, 6, 0.8), (110, 5, 0.6), (220, 4, 0.35), (440, 3, 0.1)]
-        case .horse: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
-        case .train: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
         case .windChime: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
         case .taiko: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
         case .animal: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
@@ -301,7 +306,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .policeSiren: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
         case .fireSiren: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
         case .ambulanceSiren: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
-        case .tank: return [(38, 6, 1.0), (76, 5, 0.85), (152, 4, 0.5), (304, 3, 0.15)]
         case .helicopter: return [(60, 6, 0.9), (120, 5, 0.7), (240, 4, 0.4), (480, 3, 0.1)]
         case .f1: return [(110, 6, 1.0), (220, 5, 0.8), (440, 4, 0.5), (880, 3, 0.15)]
         case .steamWhistle: return [(45, 6, 1.0), (90, 5, 0.8), (180, 4, 0.5), (360, 3, 0.15)]
@@ -311,7 +315,8 @@ enum VehicleType: String, CaseIterable, Identifiable {
     var mufflerBaseHz: Double {
         switch self {
         case .v8: return 650
-        case .v12: return 900
+        case .subaru: return 800
+        case .v12, .v12Deep: return 900
         case .motorcycle: return 1100
         case .turbo4: return 700
         case .lamboV10: return 1000
@@ -324,8 +329,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .ducati: return 1200
         case .jet: return 520
         case .guzheng: return 700
-        case .horse: return 600
-        case .train: return 600
         case .windChime: return 600
         case .taiko: return 600
         case .animal: return 600
@@ -333,7 +336,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .policeSiren: return 600
         case .fireSiren: return 600
         case .ambulanceSiren: return 600
-        case .tank: return 480
         case .helicopter: return 700
         case .f1: return 1600
         case .steamWhistle: return 550
@@ -343,7 +345,8 @@ enum VehicleType: String, CaseIterable, Identifiable {
     var intakeAmount: Double {
         switch self {
         case .v8, .hellcat: return 0.5
-        case .v12, .porscheFlat6: return 0.7
+        case .subaru: return 0.6
+        case .v12, .v12Deep, .porscheFlat6: return 0.7
         case .motorcycle, .ferrariV12: return 0.8
         case .turbo4, .maseratiV8, .ducati: return 0.6
         case .lamboV10: return 0.9
@@ -351,8 +354,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .harley: return 0.4
         case .jet: return 0.9
         case .guzheng: return 0.2
-        case .horse: return 0.2
-        case .train: return 0.2
         case .windChime: return 0.2
         case .taiko: return 0.2
         case .animal: return 0.2
@@ -360,7 +361,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .policeSiren: return 0.2
         case .fireSiren: return 0.2
         case .ambulanceSiren: return 0.2
-        case .tank: return 0.3
         case .helicopter: return 0.3
         case .f1: return 0.3
         case .steamWhistle: return 0.3
@@ -370,7 +370,8 @@ enum VehicleType: String, CaseIterable, Identifiable {
     var mechAmount: Double {
         switch self {
         case .v8, .maseratiV8: return 0.3
-        case .v12: return 0.2
+        case .subaru: return 0.4
+        case .v12, .v12Deep: return 0.2
         case .motorcycle, .harley: return 0.5
         case .turbo4: return 0.3
         case .lamboV10: return 0.25
@@ -381,8 +382,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .ducati: return 0.8
         case .jet: return 0.2
         case .guzheng: return 0.1
-        case .horse: return 0.1
-        case .train: return 0.1
         case .windChime: return 0.1
         case .taiko: return 0.1
         case .animal: return 0.1
@@ -390,7 +389,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .policeSiren: return 0.1
         case .fireSiren: return 0.1
         case .ambulanceSiren: return 0.1
-        case .tank: return 0.2
         case .helicopter: return 0.2
         case .f1: return 0.2
         case .steamWhistle: return 0.2
@@ -400,7 +398,8 @@ enum VehicleType: String, CaseIterable, Identifiable {
     var pulseTauMs: Double {
         switch self {
         case .v8: return 4.2
-        case .v12: return 3.2
+        case .subaru: return 3.6
+        case .v12, .v12Deep: return 3.2
         case .motorcycle: return 2.8
         case .turbo4: return 2.6
         case .lamboV10: return 3.0
@@ -413,8 +412,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .ducati: return 2.8
         case .jet: return 6.0
         case .guzheng: return 4.0
-        case .horse: return 4.0
-        case .train: return 4.0
         case .windChime: return 4.0
         case .taiko: return 4.0
         case .animal: return 4.0
@@ -422,7 +419,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .policeSiren: return 4.0
         case .fireSiren: return 4.0
         case .ambulanceSiren: return 4.0
-        case .tank: return 5.0
         case .helicopter: return 3.0
         case .f1: return 1.4
         case .steamWhistle: return 5.0
@@ -432,13 +428,11 @@ enum VehicleType: String, CaseIterable, Identifiable {
     var outputGain: Double {
         switch self {
         case .kawasaki: return 1.0   // 2.0.6 川崎收尖：峰值增益降低防削波炸音
-        case .v12, .ferrariV12, .lamboV10: return 1.05
+        case .v12, .v12Deep, .ferrariV12, .lamboV10: return 1.05
         case .motorcycle: return 0.8
         case .harley, .ducati: return 0.8
         case .jet: return 0.9
         case .guzheng: return 0.35
-        case .horse: return 0.30
-        case .train: return 0.30
         case .windChime: return 0.30
         case .taiko: return 0.30
         case .animal: return 0.30
@@ -446,7 +440,6 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .policeSiren: return 0.30
         case .fireSiren: return 0.30
         case .ambulanceSiren: return 0.30
-        case .tank: return 0.9
         case .helicopter: return 0.5
         case .f1: return 1.0
         case .steamWhistle: return 0.6
@@ -608,6 +601,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var coeffL: [(Double, Double, Double)] = Array(repeating: (0, 0, 0), count: 4)
     private var coeffR: [(Double, Double, Double)] = Array(repeating: (0, 0, 0), count: 4)
     private var pulseNormSmooth: Double = 0
+    private var deepPhase: Double = 0    // Claude修：43Hz 下潜层
+    private var deepSmooth: Double = 0
     // Claude修：趣味音色重做用的状态。modes=敲击共振模态(每项 y1,y2,c1,c2)，string=古筝弦延迟线
     private var modes: [(Double, Double, Double, Double)] = Array(repeating: (0, 0, 0, 0), count: 24)
     private var modeSlot = 0
@@ -1525,7 +1520,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         if renderCrackle > 0 { renderCrackle = max(0, renderCrackle - 0.04) }
 
         let idle = effectiveIdleRPM
-        let redline = vehicle.redlineRPM
+        let redline = idle + (vehicle.redlineRPM - idle) * vehicle.revRange   // Claude修：限制拉升范围
         var targetRPM: Double
         if shiftEffectEnabled && !effectiveReverse {
             // 可选换挡音效：5 个虚拟挡位区间，区间内转速爬升、跨区间掉转
@@ -1552,7 +1547,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         }
         throttle += (manualThrottle - throttle) * 0.3
         let idle = effectiveIdleRPM
-        let redline = vehicle.redlineRPM
+        let redline = idle + (vehicle.redlineRPM - idle) * vehicle.revRange   // Claude修：限制拉升范围
         let targetRPM = idle + throttle * (redline - idle)
         if shiftEffectEnabled {
             if rpm > redline * 0.9 && throttle > 0.7 {
@@ -1575,7 +1570,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         speedKmh = throttle * fullSpeedKmh
         let rate = targetRPM < rpm ? 0.18 : 0.12
         rpm += (targetRPM - rpm) * rate
-        if rpm > redline * 0.97 && throttle > 0.9 {
+        if vehicle.revRange >= 1 && rpm > redline * 0.97 && throttle > 0.9 {   // Claude修：限范围车型不做红线抖动
             rpm = redline * 0.97 + Double.random(in: -redline * 0.02...redline * 0.02)
         }
     }
@@ -1615,28 +1610,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         fxTimer -= dt
         var extra: Double = 0
         switch veh {
-        case .horse:       // 蹄铁敲地：木质“嗒”+低频“咚”，奔跑节奏
-            if fxTimer <= 0 {
-                fxIndex += 1
-                let k = fxIndex % 4
-                let pitch: Double = k % 2 == 0 ? 1.0 : 1.18
-                strike(430 * pitch, 0.018, 0.55)
-                strike(1050 * pitch, 0.009, 0.30)
-                strike(95, 0.045, 0.45)
-                let gap: Double = k == 0 ? 0.55 : (k == 3 ? 1.9 : 0.75)
-                fxTimer = (0.34 - 0.23 * intensity) * gap
-            }
-        case .train:       // 车轮过轨缝：“哐当、哐当”成对出现
-            if fxTimer <= 0 {
-                fxIndex += 1
-                let k = fxIndex % 4
-                strike(72, 0.09, 0.50)
-                strike(k % 2 == 0 ? 210 : 176, 0.07, 0.30)
-                strike(533, 0.05, 0.16)
-                strike(1270, 0.025, 0.08)
-                let base: Double = 0.62 - 0.45 * intensity
-                fxTimer = k == 3 ? base * 1.6 : (k == 1 ? base * 0.7 : base * 0.28)
-            }
         case .windChime:   // 金属管：非整数倍泛音、长余音
             if fxTimer <= 0 {
                 fxIndex += 1
@@ -1698,14 +1671,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             stringBuf[stringPos] = 0.997 * 0.5 * (y + stringBuf[next])
             stringPos = next
             extra = y * 0.75
-        case .tank:        // 履带板撞击
-            if fxTimer <= 0 {
-                fxIndex += 1
-                strike(52, 0.10, 0.45)
-                strike(fxIndex % 2 == 0 ? 340 : 295, 0.035, 0.20)
-                strike(910 + Double(fxIndex % 3) * 130, 0.018, 0.09)
-                fxTimer = (0.26 - 0.18 * intensity) * (1 + 0.15 * fastNoise())
-            }
         case .helicopter:  // 旋翼拍击气流(低通气流按桨频起伏)+涡轴啸声
             let rate: Double = 10 + 12 * intensity
             fxTimer = 0
@@ -1863,6 +1828,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         pulseEnv = 0; prevPulseEnv = 0; modEnv = 0
         rumbleState1 = 0; rumbleState2 = 0; bassGainSmooth = 0; ampSmooth = 0
         jetNoiseLP = 0; animalTime = 0; animalKind = 0; pulseNormSmooth = 0
+        deepPhase = 0; deepSmooth = 0
         fxTimer = 0; fxIndex = 0; fxEnv = 0; fxPhase = 0; sirenTime = 0; noiseLPfx = 0
         for i in 0..<modes.count { modes[i] = (0, 0, 0, 0) }
         for i in 0..<stringBuf.count { stringBuf[i] = 0 }
@@ -1941,11 +1907,11 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             // Claude修：川崎移出高驱动组（更高限幅驱动/更亮低通/更快激励），它是炸裂感来源之一。
             let isCylinderNamed = (veh == .turbo4 || veh == .porscheFlat6 || veh == .harley || veh == .ducati)
             // Claude修：tidy=1 用新的降噪低音链。V12 怠速保持原声(0)，转速比升到 0.2 时过渡到 1。
-            let tidy: Double = veh == .v12 ? min(1, sharpness * 5) : 1
+            let tidy: Double = (veh == .v12 || veh == .v12Deep) ? min(1, sharpness * 5) : 1
             // Claude修：趣味/警笛模式去掉气流轰鸣噪声和超低八度，保留引擎脉冲底衬（减小音量）。
             let quietBed: Bool
             switch veh {
-            case .guzheng, .horse, .train, .windChime, .taiko, .animal, .woodFish, .bikeBell, .policeSiren, .fireSiren, .ambulanceSiren: quietBed = true
+            case .guzheng, .windChime, .taiko, .animal, .woodFish, .bikeBell, .policeSiren, .fireSiren, .ambulanceSiren: quietBed = true
             default: quietBed = false
             }
             // Claude修：原输出峰值只有约 0.2~0.3，余量很大，引擎声整体补约 +3.5dB（后面仍有 tanh 保护）。
@@ -2015,8 +1981,9 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             let bassWeight: Double
             switch veh {
             case .v8: bassWeight = 1.0
+            case .subaru: bassWeight = 1.0
             case .turbo4: bassWeight = 0.95
-            case .v12: bassWeight = 1.0
+            case .v12, .v12Deep: bassWeight = 1.0
             case .motorcycle: bassWeight = 0.95
             case .lamboV10: bassWeight = 0.95
             case .maseratiV8: bassWeight = 1.05
@@ -2028,8 +1995,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             case .ducati: bassWeight = 1.0
             case .jet: bassWeight = 1.15
             case .guzheng: bassWeight = 0.9
-            case .horse: bassWeight = 1.1
-            case .train: bassWeight = 1.1
             case .windChime: bassWeight = 0.7
             case .taiko: bassWeight = 1.15
             case .animal: bassWeight = 0.8
@@ -2037,7 +2002,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             case .policeSiren: bassWeight = 0.8
             case .fireSiren: bassWeight = 0.8
             case .ambulanceSiren: bassWeight = 0.8
-            case .tank: bassWeight = 1.2
             case .helicopter: bassWeight = 1.0
             case .f1: bassWeight = 0.95
             case .steamWhistle: bassWeight = 1.1
@@ -2218,7 +2182,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     self.subPhase += subInc / 2
                     if self.subPhase > 2 * .pi * 1000 { self.subPhase.formTruncatingRemainder(dividingBy: 2 * .pi) }
                     // Claude修：低音能量往二、三次谐波(约60~150Hz)挪，你的小喇叭放得出来；V12 怠速保持原比例。
-                    let w1: Double = 1.0 - 0.25 * tidy
+                    // Claude修：有 43Hz 层的车型把原低音基波压小，避免两个相近低频打架造成忽大忽小。
+                    let w1: Double = veh.hasDeepLayer ? 0.2 : 1.0 - 0.25 * tidy
                     let w2: Double = 0.42 + 0.28 * tidy
                     let w3: Double = 0.16 + 0.12 * tidy
                     let w4: Double = 0.04 + 0.02 * tidy
@@ -2235,7 +2200,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 let infraGateRaw = min(1, max(0, (self.subFreqSmooth - 36) / 16))
                 let infraGate = infraGateRaw * infraGateRaw * (3 - 2 * infraGateRaw)
                 // Claude修：18~30Hz 超低层减到约 1/3（你的设备放不出，只占余量）；趣味模式关闭。
-                let infraOsc = sin(self.subHalfPhase) * (quietBed ? 0 : 0.18 - 0.12 * tidy) * infraGate
+                let infraOsc = sin(self.subHalfPhase) * ((quietBed || veh.hasDeepLayer) ? 0 : 0.18 - 0.12 * tidy) * infraGate
                 // 爆燃脉冲调制出排气一顿一顿的轰鸣感；2.0.2 调制深度收敛，
                 // 深调制会在低音两侧生成边带、听感发毛
                 // Claude修（问题1主因）：低音/轰鸣原来直接乘 pulseEnv，每次点火音量瞬间跳变，
@@ -2274,7 +2239,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     voice = self.jetV1Sample(rpm: rpmNow, idle: idleNow, redline: veh.redlineRPM,
                                              thr: thr, vol: vol, sampleRate: sampleRate) * fade
                 }
-                let isMachine: Bool = veh == .tank || veh == .helicopter || veh == .steamWhistle
+                let isMachine: Bool = veh == .helicopter || veh == .steamWhistle
                 if engineSoundOn && ((quietBed && veh != .animal) || isMachine) {
                     let intensity: Double = min(1, sharpness * 0.85 + thr * 0.35)
                     voice = self.funSample(veh: veh, intensity: intensity, thr: thr, vol: vol, sampleRate: sampleRate) * fade
@@ -2363,6 +2328,16 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 self.fizzLP2R += fizzA * (self.fizzLP1R - self.fizzLP2R)
                 self.fizzLP3 += fizzA * (self.fizzLP2 - self.fizzLP3)
                 self.fizzLP3R += fizzA * (self.fizzLP2R - self.fizzLP3R)
+                // Claude修：固定 43Hz 下潜层，在所有低通和限幅之后混入。deepLevel 调大小。
+                var deep: Double = 0
+                if engineSoundOn && veh.hasDeepLayer {
+                    let deepLevel: Double = 1.0
+                    let target: Double = vol * (0.18 + 0.14 * thr) * deepLevel
+                    self.deepSmooth += 0.0005 * (target - self.deepSmooth)
+                    self.deepPhase += 2 * .pi * 43 / sampleRate
+                    if self.deepPhase > 2 * .pi { self.deepPhase -= 2 * .pi }
+                    deep = sin(self.deepPhase) * self.deepSmooth * self.shutdownGain * self.shutdownGain
+                }
                 // 压弯声像偏移：往哪边倾，声音往哪边偏
                 for (idx, buffer) in abl.enumerated() {
                     if let data = buffer.mData {
@@ -2373,7 +2348,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                         let ceiling: Double = isCylinderNamed ? 0.75 : 0.70
                         let drive: Double = isCylinderNamed ? 0.55 : 0.45
                         let engineOut: Double = ceiling * tanh(cleaned * pan * drive / ceiling)
-                        let mixed: Double = engineOut + voice * pan
+                        let mixed: Double = engineOut + (voice + deep) * pan
                         ptr[frame] = Float(max(-0.95, min(0.95, mixed)))
                     }
                 }
