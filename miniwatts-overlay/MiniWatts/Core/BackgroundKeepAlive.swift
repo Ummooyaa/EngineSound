@@ -7,12 +7,13 @@ import Foundation
 ///
 /// `.mixWithOthers` 是关键：不抢音频焦点，抖音/音乐的声音照常播，
 /// 我们这段静音只是混在里面。音量 0.01、样本近乎为零，耳朵听不到。
+@MainActor
 final class BackgroundKeepAlive {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
     private var configured = false
     private var wantsRunning = false
-    private var observers: [NSObjectProtocol] = []
+    nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
 
     var isRunning: Bool {
         wantsRunning && engine.isRunning && player.isPlaying
