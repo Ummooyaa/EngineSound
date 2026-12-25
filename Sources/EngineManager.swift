@@ -1,4 +1,4 @@
-// 2.0.6 build 23 retry
+// 2.0.6 build 23 — AcousticRepair v3.1 verified repair
 import Foundation
 import AVFoundation
 import CoreLocation
@@ -552,6 +552,9 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var ignMode = 0              // Claude修：0 无 / 1 点火 / 2 熄火
     private var ignTime: Double = 0
     private var ignPhase: Double = 0
+    // 起动机专用滤波状态：用受控的电机/齿轮噪声替代固定多阶正弦，避免变声器音色。
+    private var ignNoiseLP: Double = 0
+    private var ignBodyLP: Double = 0
     private var presencePhase: Double = 0                                    // Claude修：中频泛音层相位
     private var presenceAmps: [Double] = Array(repeating: 0, count: 24)      // 每个缓冲块计算一次
     private var deepPhase: Double = 0    // Claude修：43Hz 下潜层
@@ -1720,16 +1723,24 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         let t = ignTime
         if ignMode == 1 {
             if t >= 1.15 { return 0 }
-            // 起动机以单一基音为主，只保留很轻的二次谐波；避免多阶谐波叠加产生“变声器”音色。
-            // 压缩负载只轻微拖慢转速，不再用固定 85Hz 强音制造突兀的电子嗡鸣。
-            let comp: Double = 0.5 + 0.5 * sin(2 * .pi * 3.2 * t)
-            let starterHz: Double = 168 - 24 * comp
+            // 起动机转速缓慢爬升并受压缩负载拖慢；不再堆叠 2/3/5 次固定谐波。
+            let compression: Double = 0.5 + 0.5 * sin(2 * .pi * 3.1 * t + 0.35)
+            let starterHz: Double = 46 + 13 * min(1, t / 0.42) - 7 * compression
             ignPhase += 2 * .pi * starterHz / sampleRate
-            if ignPhase > 2 * .pi { ignPhase -= 2 * .pi }
-            let whine: Double = sin(ignPhase) + 0.10 * sin(ignPhase * 2)
-            let crankBody: Double = sin(2 * .pi * 46 * t + 0.16 * sin(2 * .pi * 3.2 * t)) * 0.045 * comp
-            let env: Double = min(1, t / 0.035) * min(1, (1.15 - t) / 0.10)
-            return (whine * 0.13 + crankBody) * env
+            if ignPhase >= 2 * .pi { ignPhase.formTruncatingRemainder(dividingBy: 2 * .pi) }
+
+            // 低通噪声提供电机/齿轮质感，分离出的中频部分只作轻微纹理，不做白噪声直出。
+            let raw = fastNoise()
+            ignNoiseLP += 0.14 * (raw - ignNoiseLP)
+            ignBodyLP += 0.035 * (ignNoiseLP - ignBodyLP)
+            // 起动机主体不再由单一正弦主导：保留低频电机转动感，
+            // 增加受限的齿轮摩擦与机体共鸣纹理，避免“变声器”般干净的电子音。
+            let motorTone: Double = sin(ignPhase) * 0.060 + 0.014 * sin(ignPhase * 2.03)
+            let gearTexture: Double = (ignNoiseLP - ignBodyLP) * 0.060
+            let body: Double = ignBodyLP * 0.20
+            let loadPulse: Double = 0.72 + 0.28 * compression
+            let env: Double = min(1, t / 0.055) * min(1, (1.15 - t) / 0.14)
+            return (motorTone * loadPulse + body + gearTexture) * env
         }
         let hits: (Double, Double, Double) = (0.12, 0.34, 0.60)
         var out: Double = 0
@@ -1819,7 +1830,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             let makeup: Double = (quietBed || veh == .jet) ? 1 : 1 + 0.5 * tidy
             let engineMix: Double = (veh == .jet || veh == .v12) ? 0 : 1   // Claude修：喷气走第一版独立链路
             let deFizz = isCylinderNamed ? 1.0 : 0.60
-            let mufflerCap = isCylinderNamed ? 7000.0 : 2400.0
+            let mufflerCap = isCylinderNamed ? 7200.0 : 5600.0
             if self.cachedVehicle != veh {   // Claude修（接触噪声）：换车型时才生成数组
                 self.cachedVehicle = veh
                 self.cachedIntervals = veh.firingIntervals
@@ -1853,29 +1864,35 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             // 又不把中高频一起糊掉。用户明确要低音拉满、不怕占内存/算力。
             for idx in 0..<min(4, self.cachedResonances.count) {
                 let (freq, q, gain) = self.cachedResonances[idx]
-                let lowResGainBoost: Double = idx == 0 ? 1.85 : (idx == 1 ? 1.50 : (idx == 2 ? 1.18 : 1.0))
-                let lowResQBoost: Double = idx == 0 ? 1.30 : (idx == 1 ? 1.20 : (idx == 2 ? 1.05 : 1.0))
-                let f = freq * (1 + 0.05 * thr)
-                let qBoosted = q * lowResQBoost
+                // 降低低频共振峰的过度强调与窄带拖尾，避免“噗/放屁”式共鸣。
+                let lowResGainBoost: Double = idx == 0 ? 1.22 : (idx == 1 ? 1.14 : (idx == 2 ? 1.05 : 1.0))
+                let f = freq * (1 + 0.035 * thr)
+                let qBoosted = min(q, 3.8)
                 let gainBoosted = gain * lowResGainBoost
                 let r = exp(-Double.pi * (f / qBoosted) / sampleRate)
-                self.coeffL[idx] = (2 * r * cos(2 * Double.pi * f / sampleRate), r * r, (1 - r) * gainBoosted)
+                // 二阶共振器在中心频率处的分母幅值为 (1-r)^2。
+                // 旧版只乘 (1-r)，实际峰值增益会变成 gain/(1-r)，低频可达数百至上千倍，
+                // 后级 tanh 被迫深度饱和，产生“噗/放屁”式低频拖尾和额外谐波。
+                // 改为 (1-r)^2 做峰值归一化，再保留 2 倍适度声压补偿；共振峰不再失控。
+                let resonanceNumeratorL = (1 - r) * (1 - r) * gainBoosted * 2.0
+                self.coeffL[idx] = (2 * r * cos(2 * Double.pi * f / sampleRate), r * r, resonanceNumeratorL)
                 let fr = f * 1.004   // 右声道微失谐，立体声宽度
                 let rr = exp(-Double.pi * (fr / qBoosted) / sampleRate)
-                self.coeffR[idx] = (2 * rr * cos(2 * Double.pi * fr / sampleRate), rr * rr, (1 - rr) * gainBoosted)
+                let resonanceNumeratorR = (1 - rr) * (1 - rr) * gainBoosted * 2.0
+                self.coeffR[idx] = (2 * rr * cos(2 * Double.pi * fr / sampleRate), rr * rr, resonanceNumeratorR)
             }
             // 消音器低通：收油闷、全油门通透
             // 低速消音器更闷（真车低速排气本就闷），压掉共振峰高频滋滋成分
             // 排气阀门：开=截止频率抬高更通透炸裂，关=压低更闷；冷启动排气更生硬粗糙
-            let mufflerCutoff = min(mufflerCap, max(280, veh.mufflerBaseHz * (0.5 + thr * 1.8 + sharpness)
-                * (0.6 + 0.4 * noiseGate) * (0.42 + 0.95 * valve) * (1 + 0.22 * cold)))
+            let mufflerCutoff = min(mufflerCap, max(520, veh.mufflerBaseHz * (0.82 + thr * 2.0 + sharpness * 1.15)
+                * (0.72 + 0.28 * noiseGate) * (0.62 + 0.53 * valve) * (1 + 0.16 * cold)))
             let mufflerA = 1 - exp(-2 * Double.pi * mufflerCutoff / sampleRate)
             // 排气脉冲衰减：油门越深缸压越高，脉冲越尖锐。
             // 1.8.1：高转再缩短脉冲宽度——红线时点火间隔只有约 1ms，脉冲太宽会糊成
             // 近直流的恒定电平（被直流阻断吃掉），缩短后每发脉冲仍是独立的一下。
             // Claude修：川崎脉冲加宽一倍，短尖脉冲听起来就是持续噼啪。
             let tauScale: Double = veh == .kawasaki ? 2.0 : 1.0
-            let pulseTau = veh.pulseTauMs * tauScale / 1000 * (1.3 - 0.6 * thr) * (1 - 0.45 * sharpness)
+            let pulseTau = veh.pulseTauMs * tauScale / 1000 * (1.25 - 0.35 * thr) * (1 - 0.25 * sharpness)
             let pulseDecay = exp(-1 / (sampleRate * pulseTau))
             let firingRate = rpmNow / 60 * Double(intervals.count) / 2
             // 1.8.1：归一化指数 0.5→0.32，高转脉冲不再被压得太狠（V12 红线约 +80%）
@@ -1947,8 +1964,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     self.nextFiringDeg = intervals[self.firingIndex]
                     // 每缸强度微差，怠速时更明显（老车怠速抖的来源）
                     // Claude修：川崎每缸随机强弱差 18%→6%，减少忽大忽小的爆裂感。
-                    let imbalance = 1 - (1 - thr) * (veh == .kawasaki ? 0.06 : 0.18)
-                    self.pulseEnv = imbalance + (self.fastNoise() + 1) * (1 - imbalance)
+                    let cylinderVariation = self.fastNoise() * (veh == .kawasaki ? 0.055 : 0.085) * (1 - 0.45 * thr)
+                    self.pulseEnv = min(1.10, max(0.82, 1 + cylinderVariation))
                     self.bankPan = -self.bankPan == 0 ? 0.15 : -self.bankPan
                     self.tickEnv = 1   // 气门机械敲击
                 }
@@ -1959,7 +1976,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 // 激励低通高转也不再放到 0.62（边沿太陡，谐波折回可听区成滋声），
                 // 上限 0.36，点火脉冲的基频/低次谐波不受影响。
                 let rawExcitation = self.pulseEnv
-                    + (self.pulseEnv - self.prevPulseEnv) * (0.08 + 0.14 * thr) * deFizz * (0.25 + 0.75 * noiseGate)   // 2.0.4 微分边沿减半并恢复噪声门乘法
+                    + (self.pulseEnv - self.prevPulseEnv) * (0.022 + 0.045 * thr) * deFizz * (0.25 + 0.75 * noiseGate)
                 self.prevPulseEnv = self.pulseEnv
                 self.pulseEnv *= pulseDecay
                 self.excLP += (isCylinderNamed ? (0.08 + 0.18 * sharpness) : (0.045 + 0.09 * sharpness)) * (rawExcitation - self.excLP)   // 2.0.4 修复注释吃掉乘法：此前每样本固定累加，激励无限爬升=滋声主因
@@ -2077,9 +2094,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 let monoExtra = sample - (sampleL + sampleR) / 2
                 // 2.0.2 防滋：主声浪 tanh 驱动 1.6→1.3，少生成饱和谐波
                 self.ampSmooth += (amp - self.ampSmooth) * 0.0015   // 2.0.3 增益逐样本平滑
-                // 降低主声浪饱和驱动，减少点火脉冲被削顶后产生的电子音/变声器质感。
-                sampleL = tanh((sampleL + monoExtra) * self.ampSmooth * (isCylinderNamed ? 0.58 : 0.44))
-                sampleR = tanh((sampleR + monoExtra) * self.ampSmooth * (isCylinderNamed ? 0.58 : 0.44))
+                sampleL = tanh((sampleL + monoExtra) * self.ampSmooth * (isCylinderNamed ? 0.70 : 0.55))
+                sampleR = tanh((sampleR + monoExtra) * self.ampSmooth * (isCylinderNamed ? 0.70 : 0.55))
                 sample = (sampleL + sampleR) / 2
 
                 // 次谐波低频层（18~60Hz）+ 低八度层 + 排气低频轰鸣：
@@ -2123,13 +2139,13 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 // 产生大量 1kHz 以上杂音。改用约 60Hz 平滑后的包络（V12 怠速仍用原值）。
                 self.modEnv += 0.0085 * (min(1, self.pulseEnv) - self.modEnv)
                 let mod: Double = min(1, self.pulseEnv) * (1 - tidy) + self.modEnv * tidy
-                let exhaustPulse = 0.85 + 0.25 * mod
+                let exhaustPulse = 0.92 + 0.10 * mod
                 // 双级低通噪声 = 排气低频轰鸣（2.0.1 截止更低约 55Hz 以下、增益回升），
                 // 随爆燃脉冲起伏；这是低频轰鸣不是莎莎噪声，不与 1.9 压噪声冲突
                 let rumbleWhite = self.fastNoise()
                 self.rumbleState1 += 0.009 * (rumbleWhite - self.rumbleState1)
                 self.rumbleState2 += 0.009 * (self.rumbleState1 - self.rumbleState2)
-                let rumble = self.rumbleState2 * 4.5 * (0.65 + 0.8 * mod) * (quietBed ? 0 : 1)   // Claude修：平滑调制；趣味模式无轰鸣噪声
+                let rumble = self.rumbleState2 * 3.2 * (0.78 + 0.35 * mod) * (quietBed ? 0 : 1)
                 // Claude修：引擎声总包络。点火 0.25 秒淡入，熄火 0.8 秒淡出（平方曲线）。
                 if stopping {
                     self.shutdownGain = max(0, self.shutdownGain - 1 / (0.8 * sampleRate))
@@ -2145,7 +2161,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 sampleR *= engineGain
                 sample = (sampleL + sampleR) / 2
                 if engineSoundOn {
-                    var bed: Double = subOsc * exhaustPulse + infraOsc * (0.85 + 0.3 * mod) + rumble * 0.28
+                    var bed: Double = subOsc * exhaustPulse + infraOsc * (0.92 + 0.16 * mod) + rumble * 0.18
                     if quietBed { bed *= 0.55 }   // Claude修：深低音砸需要安静蓄势   // Claude修：趣味模式引擎底衬调小，别盖住主音效
                     sample += bed * self.bassGainSmooth * engineGain
                 }
@@ -2219,7 +2235,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                         + sin(self.hornPhase1 * 3) * 0.08 + sin(self.hornPhase2 * 3) * 0.06   // Claude修：略加厚
                     sample += hornTone * 0.30 * max(vol, 0.35) * self.hornGainSmooth
                 }
-                // 转向灯节拍独立于发动机滤波链路生成，避免 1.4~2.4kHz 点击声被三级低通削弱。
+                // 转向灯继电器声独立混入最终输出，避免被发动机三级低通削弱。
                 var turnClick: Double = 0
                 if turnSignal != .off {
                     self.turnSignalTime += 1 / sampleRate
@@ -2256,9 +2272,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 // ② 主增益 0.85 留余量 + 限幅天花板 0.96→0.88 平滑限幅：
                 //    旧版满音量时限幅前峰值达 2.5 以上、一半时间在削波区，
                 //    低音每周期被削出高频谐波，音量越大滋得越响——这是主因。
-                // 适度放宽主输出低通：原 0.9~1.6kHz 的三级低通过于闷，容易把声浪磨成“电子滤镜”质感。
-                // 噪声层当前关闭，适度恢复中高频谐波细节，同时保留三级滤波抑制尖锐杂音。
-                let fizzCutoff = isCylinderNamed ? (1900 + 1500 * sharpness) : (1450 + 1250 * sharpness)
+                let fizzCutoff = isCylinderNamed ? (2700 + 1900 * sharpness) : (2100 + 1800 * sharpness)
                 let fizzA = 1 - exp(-2 * Double.pi * fizzCutoff / sampleRate)
                 self.fizzLP1 += fizzA * (dcOutL - self.fizzLP1)
                 self.fizzLP2 += fizzA * (self.fizzLP1 - self.fizzLP2)
@@ -2289,7 +2303,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 var presence: Double = 0
                 var bodyTrim: Double = 1
                 if engineSoundOn && veh.hasDeepLayer {
-                    let presenceLevel: Double = 1.0
+                    let presenceLevel: Double = 0.22
                     self.presencePhase += 2 * .pi * presenceF0 / sampleRate
                     if self.presencePhase > 2 * .pi { self.presencePhase -= 2 * .pi }
                     for i in 0..<self.presenceAmps.count where self.presenceAmps[i] > 0 {
@@ -2304,7 +2318,13 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 var ignition: Double = 0
                 let isGas: Bool = veh.hasDeepLayer || veh == .v12
                 let ignNow: Int = self.renderStopping ? 2 : (self.renderCranking ? 1 : 0)
-                if ignNow != self.ignMode { self.ignMode = ignNow; self.ignTime = 0; self.ignPhase = 0 }
+                if ignNow != self.ignMode {
+                    self.ignMode = ignNow
+                    self.ignTime = 0
+                    self.ignPhase = 0
+                    self.ignNoiseLP = 0
+                    self.ignBodyLP = 0
+                }
                 if ignNow != 0 && isGas && engineSoundOn {
                     ignition = self.ignitionSample(sampleRate: sampleRate) * vol
                 }
@@ -2316,9 +2336,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                         let cleaned = idx == 0 ? self.fizzLP3 : self.fizzLP3R
                         // Claude修：删掉按转速分台阶的 stopFade（还会连喇叭一起压掉），改用上面的逐样本包络。
                         let ceiling: Double = isCylinderNamed ? 0.75 : 0.70
-                        let drive: Double = isCylinderNamed ? 0.48 : 0.38
+                        let drive: Double = isCylinderNamed ? 0.55 : 0.45
                         let engineOut: Double = ceiling * tanh(cleaned * pan * drive / ceiling)
-                        // 转向灯点击声在主声浪低通之后混入，保留清晰度；约比原混入电平提高一倍。
                         let mixed: Double = (engineOut * bodyTrim + (voice + deep + presence + ignition) * pan) * hornDuck + hornOut + turnClick
                         // Claude修：总输出补约 1.6dB；0.7 以下完全线性，超过才软限幅，避免削波杂音。
                         let loud: Double = mixed * 1.2
