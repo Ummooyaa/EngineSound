@@ -51,11 +51,37 @@ struct RideRecord: Codable, Identifiable, Equatable {
 /// 车型：每种合成参数不同。
 // Claude修：新增喇叭风格，用户要求可选并记住。
 enum HornStyle: String, CaseIterable, Identifiable {
-    case car = "小汽车"
-    case vintage = "老式单音"
+    // Claude修：按反馈改为宝马/丰田风格，并把车铃和趣味音效加进喇叭。
+    case car = "宝马风格"
+    case toyota = "丰田滴滴"
     case truck = "大货车"
     case train = "火车风笛"
+    case steam = "蒸汽火车"
+    case bikeBell = "自行车铃"
+    case helicopter = "直升机"
+    case bassDrop = "深低音砸"
+    case woodFish = "木鱼"
+    case animal = "动物叫声"
+    case taiko = "太鼓"
+    case windChime = "风铃"
+    case guzheng = "古筝"
     var id: String { rawValue }
+
+    /// 借用趣味音效的喇叭对应的车型；nil = 独立合成的喇叭
+    var funVoice: VehicleType? {
+        switch self {
+        case .car, .toyota, .truck, .train: return nil
+        case .steam: return .steamWhistle
+        case .bikeBell: return .bikeBell
+        case .helicopter: return .helicopter
+        case .bassDrop: return .bassDrop
+        case .woodFish: return .woodFish
+        case .animal: return .animal
+        case .taiko: return .taiko
+        case .windChime: return .windChime
+        case .guzheng: return .guzheng
+        }
+    }
 }
 
 enum VehicleType: String, CaseIterable, Identifiable {
@@ -94,7 +120,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .v8: return "低沉轰鸣，美式肌肉"
         case .subaru: return "咕噜咕噜不均匀节奏，低沉水平对置"
         case .v12: return "高转尖叫，超跑声浪"
-        case .v12Deep: return "V12 原声 + 43Hz 下潜"
+        case .v12Deep: return "V12 原声 + 93Hz 震感"
         case .motorcycle: return "万转咆哮，仿赛摩托"
         case .turbo4: return "涡轮哨声 + 泄压阀"
         case .lamboV10: return "自然吸气 V10，撕裂尖啸"
@@ -483,7 +509,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var overspeedEnabled = false    // 自定义超速提醒，默认关
     @Published var overspeedLimitKmh: Double = 40
     @Published var isOverspeed = false
-    @Published var volume: Double = 0.7
+    @Published var volume: Double = 1.0   // Claude修：固定最大，音量用手机/蓝牙调
     @Published var locationStatusText = "未开启定位"
     @Published var gpsAccuracy: Double = -1
     // 1.4 硬件配合
@@ -494,7 +520,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var pressureKPa: Double = 0
     @Published var headingDegrees: Double = -1    // 指南针航向 0=北
     @Published var headingText = "—"
-    @Published var hapticsEnabled = true          // 震动马达模拟引擎震动
+    @Published var hapticsEnabled = false         // 震动马达模拟引擎震动
     @Published var torchReverseEnabled = false    // 闪光灯倒车闪烁（可选，默认关）
     @Published var hardwareStatusText = "点火后开始识别硬件"
     // 1.8 喇叭 / 转向灯 / 冷启动 / 排气阀门
@@ -559,6 +585,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var hapticPlayer: CHHapticAdvancedPatternPlayer?
     private var hapticTickCount = 0
     private var torchOn = false
+    @Published var torchForwardEnabled = false   // Claude修：新增前进闪烁，默认关
     private var gpsSpeedKmh: Double = 0
     private var fusedSpeedKmh: Double = 0
     private var forwardAxisX: Double = 0        // 车头方向在手机坐标系（默认手机顶部朝前 = -Y）
@@ -732,10 +759,9 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             hornStyle = saved
             renderHornStyle = saved
         }
-        if UserDefaults.standard.object(forKey: "hapticsEnabled") != nil {
-            hapticsEnabled = UserDefaults.standard.bool(forKey: "hapticsEnabled")
-        }
+        hapticsEnabled = false   // Claude修：震动功能按反馈停用（忽略旧的保存值）
         torchReverseEnabled = UserDefaults.standard.bool(forKey: "torchReverseEnabled")
+        torchForwardEnabled = UserDefaults.standard.bool(forKey: "torchForwardEnabled")   // Claude修
         if UserDefaults.standard.object(forKey: "exhaustValveOpen") != nil {
             exhaustValveOpen = UserDefaults.standard.bool(forKey: "exhaustValveOpen")
         }
@@ -883,6 +909,13 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     func setTorchReverseEnabled(_ on: Bool) {
         torchReverseEnabled = on
         UserDefaults.standard.set(on, forKey: "torchReverseEnabled")
+        if !on { setTorch(false) }
+    }
+
+    // Claude修：前进闪烁开关
+    func setTorchForwardEnabled(_ on: Bool) {
+        torchForwardEnabled = on
+        UserDefaults.standard.set(on, forKey: "torchForwardEnabled")
         if !on { setTorch(false) }
     }
 
@@ -1279,9 +1312,14 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     /// 闪光灯倒车闪烁：与哔哔同步（0.6s 周期亮 0.18s），可选默认关。
     private func updateTorch() {
         let shouldBlink = torchReverseEnabled && effectiveReverse && isRunning
+        // Claude修：前进且车速超过 2 码时慢闪
+        let forwardBlink = torchForwardEnabled && !effectiveReverse && isRunning && speedKmh > 2
         if shouldBlink {
             let cycle = Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 0.6)
             setTorch(cycle < 0.18)
+        } else if forwardBlink {
+            let cycle = Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 1.0)
+            setTorch(cycle < 0.20)
         } else if torchOn {
             setTorch(false)
         }
@@ -1683,7 +1721,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 dropTime = 0
                 dropStep = (dropStep + 1) % 4
             }
-            let steps: [Double] = [45, 43, 40, 36]
+            let steps: [Double] = [93, 82, 73, 65]   // Claude修：整体抬高，原 36~45Hz 听不清
             var f: Double = steps[dropStep]
             var amp: Double = 0
             if dropTime < build {
@@ -1911,10 +1949,10 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         let freqs: (Double, Double, Double, Double)
         let count: Int
         let harmonics: Int
-        switch style {
-        case .vintage: freqs = (350, 0, 0, 0); count = 1; harmonics = 6
-        case .truck:   freqs = (155, 185, 233, 0); count = 3; harmonics = 8
-        default:       freqs = (185, 233, 277, 370); count = 4; harmonics = 4
+        switch style {   // Claude修：丰田滴滴新做；原大货车音色给火车风笛；大货车换成更亮更冲的双音气喇叭
+        case .toyota: freqs = (500, 620, 0, 0); count = 2; harmonics = 4
+        case .truck:  freqs = (277, 349, 0, 0); count = 2; harmonics = 10
+        default:      freqs = (155, 185, 233, 0); count = 3; harmonics = 8
         }
         var sum: Double = 0
         for v in 0..<count {
@@ -1926,18 +1964,20 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             }
         }
         switch style {
-        case .vintage:   // 膜片振动的“得儿得儿”颤音
-            let flutter: Double = 0.65 + 0.35 * sin(2 * .pi * 22 * hornTime)
-            return tanh(sum * 1.1) * flutter * 0.38
-        case .truck:     // 低沉和音 + 少量低通气声
+        case .toyota:    // 短促“滴滴滴”：响 0.13 秒停 0.07 秒
+            let c: Double = hornTime.truncatingRemainder(dividingBy: 0.20)
+            let gate: Double = max(0, min(1, min(c / 0.006, (0.13 - c) / 0.006)))
+            return tanh(sum * 0.8) * gate * 0.50
+        case .truck:     // 气喇叭：硬、亮、冲
+            hornNoiseLP += 0.10 * (fastNoise() - hornNoiseLP)
+            let air: Double = hornNoiseLP * 0.45 * exp(-hornTime * 8)
+            let attack: Double = min(1, hornTime / 0.03)
+            return tanh((sum * 1.3 + air) * attack) * 0.62
+        default:         // 火车风笛：低沉和音、缓起长鸣
             hornNoiseLP += 0.08 * (fastNoise() - hornNoiseLP)
-            let air: Double = hornNoiseLP * (0.20 + 0.50 * exp(-hornTime * 9))
-            let attack: Double = min(1, hornTime / 0.04)
-            return tanh((sum * 0.75 + air) * attack) * 0.60
-        default:         // 火车风笛：四音和弦，缓起、轻微起伏
-            let attack: Double = min(1, hornTime / 0.28)
-            let swell: Double = 0.92 + 0.08 * sin(2 * .pi * 3.2 * hornTime)
-            return tanh(sum * 0.55) * attack * swell * 0.55
+            let attack: Double = min(1, hornTime / 0.30)
+            let swell: Double = 0.92 + 0.08 * sin(2 * .pi * 3.0 * hornTime)
+            return tanh(sum * 0.75 + hornNoiseLP * 0.20) * attack * swell * 0.62
         }
     }
 
@@ -2281,7 +2321,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     if self.subPhase > 2 * .pi * 1000 { self.subPhase.formTruncatingRemainder(dividingBy: 2 * .pi) }
                     // Claude修：低音能量往二、三次谐波(约60~150Hz)挪，你的小喇叭放得出来；V12 怠速保持原比例。
                     // Claude修：有 43Hz 层的车型把原低音基波压小，避免两个相近低频打架造成忽大忽小。
-                    let w1: Double = veh.hasDeepLayer ? 0.2 : 1.0 - 0.25 * tidy
+                    let w1: Double = 1.0 - 0.25 * tidy   // Claude修：改用93Hz层后，恢复原低音基波
                     let w2: Double = 0.42 + 0.28 * tidy
                     let w3: Double = 0.16 + 0.12 * tidy
                     let w4: Double = 0.04 + 0.02 * tidy
@@ -2338,11 +2378,12 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                                              thr: thr, vol: vol, sampleRate: sampleRate) * fade
                 }
                 let isMachine: Bool = veh == .helicopter || veh == .steamWhistle
-                if engineSoundOn && ((quietBed && veh != .animal) || isMachine) {
+                let hornBusy = self.hornGainSmooth > 0.001 && self.renderHornStyle.funVoice != nil   // Claude修
+                if engineSoundOn && !hornBusy && ((quietBed && veh != .animal) || isMachine) {
                     let intensity: Double = min(1, sharpness * 0.85 + thr * 0.35)
                     voice = self.funSample(veh: veh, intensity: intensity, thr: thr, vol: vol, sampleRate: sampleRate) * fade
                 }
-                if engineSoundOn && veh == .animal {
+                if engineSoundOn && !hornBusy && veh == .animal {
                     let intensity: Double = min(1, sharpness * 0.85 + thr * 0.35)
                     voice = self.animalSample(intensity: intensity, vol: vol, sampleRate: sampleRate) * fade
                 }
@@ -2376,9 +2417,21 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 let style = self.renderHornStyle
                 if self.hornGainSmooth <= 0.001 { self.hornTime = 0 }
                 if self.hornGainSmooth > 0.001 && style != .car {
-                    hornOut = self.styledHorn(style, sampleRate: sampleRate) * max(vol, 0.35) * self.hornGainSmooth
-                    // Claude修：大喇叭响时把引擎压低，留出余量防削波
-                    if style != .vintage { hornDuck = 1 - 0.65 * self.hornGainSmooth }
+                    if let fun = style.funVoice {   // Claude修：趣味音效当喇叭，按下从头响
+                        if self.hornTime == 0 {
+                            self.fxTimer = 0; self.fxIndex = 0; self.sirenTime = 0
+                            self.animalTime = 0; self.dropTime = 0.62
+                        }
+                        self.hornTime += 1 / sampleRate
+                        let raw: Double = fun == .animal
+                            ? self.animalSample(intensity: 0.8, vol: vol, sampleRate: sampleRate)
+                            : self.funSample(veh: fun, intensity: 0.8, thr: 0.5, vol: vol, sampleRate: sampleRate)
+                        hornOut = raw * self.hornGainSmooth
+                        voice = 0      // 避免和同类趣味车型抢同一套节拍状态
+                    } else {
+                        hornOut = self.styledHorn(style, sampleRate: sampleRate) * max(vol, 0.35) * self.hornGainSmooth
+                    }
+                    if style != .toyota { hornDuck = 1 - 0.65 * self.hornGainSmooth }
                 }
                 if self.hornGainSmooth > 0.001 && style == .car {
                     let isBike = veh == .motorcycle || veh == .harley || veh == .kawasaki || veh == .ducati
@@ -2390,6 +2443,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     if self.hornPhase2 > 2 * .pi * 1000 { self.hornPhase2.formTruncatingRemainder(dividingBy: 2 * .pi) }
                     let hornTone = sin(self.hornPhase1) * 0.55 + sin(self.hornPhase2) * 0.45
                         + sin(self.hornPhase1 * 2) * 0.16 + sin(self.hornPhase2 * 2) * 0.12
+                        + sin(self.hornPhase1 * 3) * 0.08 + sin(self.hornPhase2 * 3) * 0.06   // Claude修：略加厚
                     sample += hornTone * 0.30 * max(vol, 0.35) * self.hornGainSmooth
                 }
                 // 转向灯继电器哒哒：约 85 次/分钟，每周期两声（接通 tick / 断开 tock，音高略不同）
@@ -2436,13 +2490,13 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 self.fizzLP2R += fizzA * (self.fizzLP1R - self.fizzLP2R)
                 self.fizzLP3 += fizzA * (self.fizzLP2 - self.fizzLP3)
                 self.fizzLP3R += fizzA * (self.fizzLP2R - self.fizzLP3R)
-                // Claude修：固定 43Hz 下潜层，在所有低通和限幅之后混入。deepLevel 调大小。
+                // Claude修：固定 93Hz 震感层，在所有低通和限幅之后混入。deepLevel 调大小。
                 var deep: Double = 0
                 if engineSoundOn && veh.hasDeepLayer {
                     let deepLevel: Double = 1.0
-                    let target: Double = vol * (0.18 + 0.14 * thr) * deepLevel
+                    let target: Double = vol * (0.12 + 0.10 * thr) * deepLevel
                     self.deepSmooth += 0.0005 * (target - self.deepSmooth)
-                    self.deepPhase += 2 * .pi * 43 / sampleRate
+                    self.deepPhase += 2 * .pi * 93 / sampleRate   // Claude修：43Hz→93Hz，小音箱更震
                     if self.deepPhase > 2 * .pi { self.deepPhase -= 2 * .pi }
                     deep = sin(self.deepPhase) * self.deepSmooth * self.shutdownGain * self.shutdownGain
                 }
@@ -2457,7 +2511,11 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                         let drive: Double = isCylinderNamed ? 0.55 : 0.45
                         let engineOut: Double = ceiling * tanh(cleaned * pan * drive / ceiling)
                         let mixed: Double = (engineOut + (voice + deep) * pan) * hornDuck + hornOut   // Claude修：混入新喇叭
-                        ptr[frame] = Float(max(-0.95, min(0.95, mixed)))
+                        // Claude修：总输出补约 1.6dB；0.7 以下完全线性，超过才软限幅，避免削波杂音。
+                        let loud: Double = mixed * 1.2
+                        let mag: Double = abs(loud)
+                        let limited: Double = mag <= 0.7 ? mag : 0.7 + 0.27 * tanh((mag - 0.7) / 0.27)
+                        ptr[frame] = Float(loud < 0 ? -limited : limited)
                     }
                 }
             }

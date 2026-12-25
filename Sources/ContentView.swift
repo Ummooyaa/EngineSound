@@ -34,18 +34,16 @@ struct ContentView: View {
             VStack(spacing: 16) {
                 header
                 gaugeCard
-                startButton
-                accelerationCard
-                tripCard
-                controlsCard
+                controlsCard   // Claude修：点火/转向/喇叭/倒车上移到仪表下方
+                if engine.mode == .manual { manualCard }
+                CollapsibleCard(title: "加速计时 · 0~35 码", icon: "timer") { accelerationCard }   // Claude修：可展开
+                CollapsibleCard(title: "骑行统计", icon: "map.fill") { tripCard }
                 vehicleCard
                 modeCard
-                if engine.mode == .manual { manualCard }
-                CollapsibleCard(title: "更多设置（硬件 / 超速 / 音量 / 提示）", icon: "slider.horizontal.3") {
+                CollapsibleCard(title: "更多设置（硬件 / 超速 / 提示）", icon: "slider.horizontal.3") {
                     VStack(spacing: 16) {
                         hardwareCard
                         overspeedCard
-                        volumeCard
                         tipsCard
                     }
                 }
@@ -84,23 +82,31 @@ struct ContentView: View {
 
     private var gaugeCard: some View {
         VStack(spacing: 8) {
-            RPMGauge(rpm: engine.rpm, redline: engine.vehicle.redlineRPM)
-                .frame(height: 190)
-                .animation(.spring(response: 0.35, dampingFraction: 0.8), value: engine.rpm)
-            VStack(spacing: 0) {
-                Text("\(Int(engine.speedKmh.rounded()))")
-                    .font(.system(size: 76, weight: .heavy, design: .rounded).monospacedDigit())
-                    .foregroundStyle(engine.isOverspeed ? .red : .white)
-                    .contentTransition(.numericText())
-                    .animation(.spring(response: 0.4, dampingFraction: 0.85), value: Int(engine.speedKmh.rounded()))
-                Text("km/h · 码").font(.subheadline.bold()).foregroundStyle(.secondary)
-                if engine.isOverspeed {
-                    Label("超速！超过 \(Int(engine.overspeedLimitKmh)) 码", systemImage: "exclamationmark.triangle.fill")
-                        .font(.headline.bold()).foregroundStyle(.red)
+            // Claude修：左转速、右时速，缩小转速表
+            HStack(spacing: 8) {
+                VStack(spacing: 2) {
+                    RPMGauge(rpm: engine.rpm, redline: engine.vehicle.redlineRPM)
+                        .frame(height: 130)
+                        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: engine.rpm)
+                    Text("\(Int(engine.rpm.rounded())) rpm")
+                        .font(.subheadline.bold().monospacedDigit()).foregroundStyle(.white)
                 }
+                .frame(maxWidth: .infinity)
+                VStack(spacing: 0) {
+                    Text("\(Int(engine.speedKmh.rounded()))")
+                        .font(.system(size: 64, weight: .heavy, design: .rounded).monospacedDigit())
+                        .foregroundStyle(engine.isOverspeed ? .red : .white)
+                        .contentTransition(.numericText())
+                        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: Int(engine.speedKmh.rounded()))
+                    Text("km/h · 码").font(.subheadline.bold()).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            if engine.isOverspeed {
+                Label("超速！超过 \(Int(engine.overspeedLimitKmh)) 码", systemImage: "exclamationmark.triangle.fill")
+                    .font(.headline.bold()).foregroundStyle(.red)
             }
             HStack(spacing: 24) {
-                statView(title: "挡位", value: engine.effectiveReverse && engine.isRunning ? "R" : (engine.shiftEffectEnabled && engine.isRunning ? "\(engine.gear)" : "—"), unit: engine.effectiveReverse ? "倒车" : (engine.shiftEffectEnabled ? "挡" : "无换挡"))
                 statView(title: "油门", value: "\(Int(engine.throttle * 100))", unit: "%")
             }
             Text("运动状态：\(engine.motionStateText) · 前后加速度 \(String(format: "%+.2f", engine.longitudinalAccelG))g")
@@ -149,24 +155,25 @@ struct ContentView: View {
         .frame(minWidth: 80)
     }
 
+    // Claude修：圆形点火按钮
     private var startButton: some View {
         Button {
             engine.toggleEngine()
         } label: {
-            Label(engine.isStarting ? "打火中…" : (engine.isRunning ? "熄火" : "点火启动"),
-                  systemImage: "power")
-                .font(.title3.bold())
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
+            VStack(spacing: 4) {
+                Image(systemName: "power").font(.system(size: 30, weight: .bold))
+                Text(engine.isStarting ? "打火中" : (engine.isRunning ? "熄火" : "点火"))
+                    .font(.caption.bold())
+            }
+            .foregroundStyle(.white)
+            .frame(width: 92, height: 92)
+            .background(LinearGradient(colors: engine.isRunning ? [.red, .orange] : [.green, .teal],
+                                       startPoint: .top, endPoint: .bottom), in: Circle())
+            .overlay(Circle().stroke(Color.white.opacity(0.35), lineWidth: 3))
+            .shadow(color: (engine.isRunning ? Color.red : Color.green).opacity(0.45), radius: 12, y: 4)
         }
-        .foregroundStyle(.white)
-        .background(
-            LinearGradient(colors: engine.isRunning ? [.red, .orange] : [.green, .teal],
-                           startPoint: .leading, endPoint: .trailing),
-            in: RoundedRectangle(cornerRadius: 18))
-        .shadow(color: (engine.isRunning ? Color.red : Color.green).opacity(0.45), radius: 12, y: 4)
+        .buttonStyle(.plain)
     }
-
 
     /// 1.9 加速计时：0~35 码（电瓶车版百公里），停车停稳自动待命，起步自动计时
     private var accelerationCard: some View {
@@ -413,39 +420,39 @@ struct ContentView: View {
     /// 1.8 驾驶控制：喇叭 / 转向灯 / 排气阀门
     private var controlsCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("驾驶控制").font(.headline).foregroundStyle(.white)
-
-            // Claude修：喇叭风格选择器，放在喇叭按钮上方；选择由 EngineManager 保存。
-            VStack(alignment: .leading, spacing: 6) {
-                Text("喇叭风格").font(.caption).foregroundStyle(.white.opacity(0.7))
-                Picker("喇叭风格", selection: $engine.hornStyle) {
-                    ForEach(HornStyle.allCases) { style in
-                        Text(style.rawValue).tag(style)
-                    }
-                }
-                .pickerStyle(.segmented)
+            // Claude修：仿真车布局。第一排 左转 / 点火 / 右转；第二排 倒车 / 大喇叭 / 校准
+            HStack {
+                turnSignalButton(.left).frame(width: 84)
+                Spacer()
+                startButton
+                Spacer()
+                turnSignalButton(.right).frame(width: 84)
             }
-
-            // 喇叭：按住响、松开停（未点火也能按）
-            HStack(spacing: 12) {
-                VStack(spacing: 4) {
-                    Image(systemName: "megaphone.fill")
-                        .font(.system(size: 30))
-                        .foregroundStyle(engine.isHornPressed ? .white : Racing.accent)
-                    Text(engine.isHornPressed ? "喇叭响着…" : "按住喇叭")
-                        .font(.caption.bold()).foregroundStyle(.white)
+            HStack {
+                Button {
+                    engine.setReverseManual(!engine.reverseManual)
+                } label: {
+                    roundLabel(title: engine.reverseManual ? "倒车中" : "倒车", icon: "r.circle.fill",
+                               active: engine.reverseManual)
                 }
-                .frame(width: 104, height: 84)
+                .buttonStyle(.plain)
+                Spacer()
+                VStack(spacing: 6) {
+                    Image(systemName: "megaphone.fill").font(.system(size: 44))
+                        .foregroundStyle(engine.isHornPressed ? .white : Racing.accent)
+                    Text(engine.isHornPressed ? "响着…" : "按住喇叭")
+                        .font(.subheadline.bold()).foregroundStyle(.white)
+                }
+                .frame(width: 150, height: 150)
                 .background(
                     engine.isHornPressed
                         ? AnyShapeStyle(LinearGradient(colors: [Racing.accent, Racing.accent2],
                                                        startPoint: .top, endPoint: .bottom))
-                        : AnyShapeStyle(Color.white.opacity(0.07)),
-                    in: RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16)
-                    .stroke(engine.isHornPressed ? Racing.accent : Racing.border, lineWidth: 1))
+                        : AnyShapeStyle(Color.white.opacity(0.09)),
+                    in: Circle())
+                .overlay(Circle().stroke(Racing.accent.opacity(0.7), lineWidth: 2))
+                .contentShape(Circle())
                 .scaleEffect(engine.isHornPressed ? 0.96 : 1)
-                .animation(.easeOut(duration: 0.1), value: engine.isHornPressed)
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { _ in
@@ -454,56 +461,27 @@ struct ContentView: View {
                         .onEnded { _ in engine.setHornPressed(false) }
                 )
                 .accessibilityLabel("喇叭，按住响")
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("转向灯").font(.subheadline.bold()).foregroundStyle(.white)
-                    HStack(spacing: 8) {
-                        ForEach(TurnSignal.allCases) { signal in
-                            turnSignalButton(signal)
-                        }
-                    }
-                    Text("继电器哒哒声 + 箭头闪烁，左右转向分开控制。")
-                        .font(.caption).foregroundStyle(.white.opacity(0.55))
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            // 倒车醒目大按钮
-            Button {
-                engine.setReverseManual(!engine.reverseManual)
-            } label: {
-                HStack(spacing: 12) {
-                    Text("R").font(.system(size: 34, weight: .heavy, design: .rounded))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(engine.reverseManual ? "倒车中 · 哔哔提醒" : "倒车")
-                            .font(.title3.bold())
-                        Text(engine.autoReverseDetected ? "加速度计：疑似倒车" : "点开哔哔 + 低速声浪，再点关闭")
-                            .font(.caption).opacity(0.85)
-                    }
-                    Spacer()
-                    Image(systemName: engine.reverseManual ? "speaker.wave.3.fill" : "arrow.uturn.backward")
-                        .font(.title2.bold())
-                }
-                .foregroundStyle(.white)
-                .padding(.vertical, 16).padding(.horizontal, 18)
-                .frame(maxWidth: .infinity)
-                .background(engine.reverseManual
-                    ? AnyShapeStyle(LinearGradient(colors: [.red, .orange], startPoint: .leading, endPoint: .trailing))
-                    : AnyShapeStyle(Color.white.opacity(0.09)),
-                    in: RoundedRectangle(cornerRadius: 18))
-                .overlay(RoundedRectangle(cornerRadius: 18)
-                    .stroke(engine.reverseManual ? Color.red : Color.white.opacity(0.25), lineWidth: engine.reverseManual ? 2 : 1))
-                .shadow(color: engine.reverseManual ? Color.red.opacity(0.55) : .clear, radius: 12, y: 4)
-            }
-            .buttonStyle(.plain)
-            HStack {
-                Button(engine.forwardCalibrated ? "重新校准车头方向" : "校准车头方向") {
-                    engine.calibrateForward()
-                }
-                .buttonStyle(.bordered).tint(.white.opacity(0.7))
                 Spacer()
-                Text("GPS 分不清方向，手动开关最准")
-                    .font(.caption).foregroundStyle(.white.opacity(0.55))
+                Button {
+                    engine.calibrateForward()
+                } label: {
+                    roundLabel(title: engine.forwardCalibrated ? "重新校准" : "校准车头", icon: "location.north.fill",
+                               active: false)
+                }
+                .buttonStyle(.plain)
+            }
+            if engine.autoReverseDetected {   // Claude修：保留原倒车按钮里的疑似倒车提示
+                Text("加速度计：疑似倒车").font(.caption).foregroundStyle(.orange)
+            }
+            HStack {
+                Text("喇叭声音").font(.subheadline.bold()).foregroundStyle(.white)
+                Spacer()
+                Picker("喇叭声音", selection: $engine.hornStyle) {
+                    ForEach(HornStyle.allCases) { style in
+                        Text(style.rawValue).tag(style)
+                    }
+                }
+                .pickerStyle(.menu)
             }
 
             Divider().overlay(Color.white.opacity(0.12))
@@ -533,6 +511,18 @@ struct ContentView: View {
         }
         .padding()
         .racingCard()
+    }
+
+    // Claude修：圆形小按钮样式
+    private func roundLabel(title: String, icon: String, active: Bool) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: icon).font(.title2.bold())
+            Text(title).font(.caption2.bold())
+        }
+        .foregroundStyle(.white)
+        .frame(width: 72, height: 72)
+        .background(active ? Color.red : Color.white.opacity(0.09), in: Circle())
+        .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))
     }
 
     private func turnSignalButton(_ signal: TurnSignal) -> some View {
@@ -583,8 +573,6 @@ struct ContentView: View {
                     .tint(engine.vehicle == v ? .orange : .white.opacity(0.35))
                 }
             }
-            Toggle("换挡音效（电瓶车无换挡，默认关）", isOn: $engine.shiftEffectEnabled)
-                .font(.subheadline)
         }
         .padding()
         .racingCard()
@@ -604,7 +592,7 @@ struct ContentView: View {
             .pickerStyle(.segmented)
             Text(engine.mode == .gps
                  ? "骑电瓶车用：时速 0~35 直接映射转速，35 码拉满红线，无换挡。加速更炸，收油回火。"
-                 : "在家演示：拖油门滑杆轰油门。开了换挡音效才会升挡掉转。")
+                 : "在家演示：拖油门滑杆轰油门。")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .padding()
@@ -646,9 +634,9 @@ struct ContentView: View {
                              value: engine.headingText,
                              sub: engine.headingDegrees >= 0 ? "\(Int(engine.headingDegrees.rounded()))°" : "指南针待命")
             }
-            Toggle("震动马达模拟引擎震动（转速越高震越强）", isOn: Binding(
-                get: { engine.hapticsEnabled },
-                set: { engine.setHapticsEnabled($0) }
+            Toggle("闪光灯前进闪烁（车速超过 2 码，默认关）", isOn: Binding(
+                get: { engine.torchForwardEnabled },
+                set: { engine.setTorchForwardEnabled($0) }
             ))
             .font(.subheadline)
             Toggle("闪光灯倒车闪烁（可选，默认关）", isOn: Binding(
@@ -736,21 +724,6 @@ struct ContentView: View {
         .racingCard()
     }
 
-    private var volumeCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("音量").font(.headline)
-            HStack {
-                Image(systemName: "speaker.fill").foregroundStyle(.secondary)
-                Slider(value: $engine.volume, in: 0...1)
-                Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
-            }
-            Text("低音已默认拉满：所有声浪都带 18~60Hz 次谐波 + 低八度层 + 低频共振峰 + 排气轰鸣，接蓝牙音响/低音炮最震，先听到低音再看到车。2.0.5 去滋版：带缸字车型保持，其余车型再降脉冲/高频、强低通、留足余量防削波，整体小声一点，把音响开大听低音。别扰民。")
-                .font(.footnote).foregroundStyle(.secondary)
-        }
-        .padding()
-        .racingCard()
-    }
-
     private var tipsCard: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("使用提示").font(.headline)
@@ -801,8 +774,8 @@ struct RPMGauge: View, Animatable {
 
     var body: some View {
         Canvas { ctx, size in
-            let center = CGPoint(x: size.width / 2, y: size.height * 0.92)
-            let radius = min(size.width * 0.44, size.height * 0.88)
+            let center = CGPoint(x: size.width / 2, y: size.height * 0.66)   // Claude修：适配缩小后的表盘
+            let radius = min(size.width * 0.46, size.height * 0.60)
             let startAngle = 150.0   // 度，左下
             let sweep = 240.0
 
@@ -830,13 +803,13 @@ struct RPMGauge: View, Animatable {
             // 刻度 0~8 等分（按车型红线缩放，摩托到 14 千转）
             for i in 0...8 {
                 let ang = startAngle + sweep * Double(i) / 8
-                let p1 = point(angleDeg: ang, r: radius - 14)
-                let p2 = point(angleDeg: ang, r: radius - 26)
+                let p1 = point(angleDeg: ang, r: radius - 8)
+                let p2 = point(angleDeg: ang, r: radius - 15)
                 var tick = Path()
                 tick.move(to: p1); tick.addLine(to: p2)
                 ctx.stroke(tick, with: .color(i >= 7 ? .red : .white.opacity(0.75)), lineWidth: 2)
-                let labelPos = point(angleDeg: ang, r: radius - 42)
-                ctx.draw(Text("\(Int((gaugeMax / 8 * Double(i) / 1000).rounded()))").font(.caption.bold())
+                let labelPos = point(angleDeg: ang, r: radius - 26)
+                ctx.draw(Text("\(Int((gaugeMax / 8 * Double(i) / 1000).rounded()))").font(.caption2.bold())
                     .foregroundColor(i >= 7 ? .red : .white.opacity(0.8)), at: labelPos)
             }
 
@@ -845,15 +818,11 @@ struct RPMGauge: View, Animatable {
             let needleAngle = startAngle + sweep * ratio
             var needle = Path()
             needle.move(to: center)
-            needle.addLine(to: point(angleDeg: needleAngle, r: radius - 20))
+            needle.addLine(to: point(angleDeg: needleAngle, r: radius - 14))
             ctx.stroke(needle, with: .color(.orange), lineWidth: 4)
             ctx.fill(Path(ellipseIn: CGRect(x: center.x - 8, y: center.y - 8, width: 16, height: 16)),
                      with: .color(.orange))
 
-            // 转速数字
-            ctx.draw(Text("\(Int(rpm.rounded())) rpm")
-                .font(.title3.bold().monospacedDigit()).foregroundColor(.white),
-                     at: CGPoint(x: center.x, y: center.y - radius * 0.38))
         }
     }
 }
