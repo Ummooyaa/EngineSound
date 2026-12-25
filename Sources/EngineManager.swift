@@ -548,12 +548,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var coeffR: [(Double, Double, Double)] = Array(repeating: (0, 0, 0), count: 4)
     private var pulseNormSmooth: Double = 0
     private var v12Phase: Double = 0   // Claude修：第一版 V12 的相位
-    private var renderCranking = false   // Claude修：是否正在打火（给油车点火声用）
-    private var ignMode = 0              // Claude修：0 无 / 1 点火 / 2 熄火
-    private var ignTime: Double = 0
-    private var ignPhase: Double = 0
-    private var presencePhase: Double = 0                                    // Claude修：中频泛音层相位
-    private var presenceAmps: [Double] = Array(repeating: 0, count: 24)      // 每个缓冲块计算一次
     private var deepPhase: Double = 0    // Claude修：43Hz 下潜层
     private var deepSmooth: Double = 0
     private var bpX1: Double = 0, bpX2: Double = 0, bpY1: Double = 0, bpY2: Double = 0   // Claude修：93Hz 带通状态
@@ -1565,7 +1559,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         renderColdFactor = coldFactor
         renderIdleRPM = effectiveIdleRPM
         renderStopping = stopDecay   // Claude修：把熄火状态传给渲染线程做淡出
-        renderCranking = isStarting  // Claude修：把打火状态传给渲染线程
         if isHornPressed || turnSignal != .off { renderRunning = true }
     }
 
@@ -1651,7 +1644,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         pulseEnv = 0; prevPulseEnv = 0; modEnv = 0
         rumbleState1 = 0; rumbleState2 = 0; bassGainSmooth = 0; ampSmooth = 0
         jetNoiseLP = 0; animalTime = 0; animalKind = 0; pulseNormSmooth = 0
-        deepPhase = 0; deepSmooth = 0; v12Phase = 0; presencePhase = 0
+        deepPhase = 0; deepSmooth = 0; v12Phase = 0
         bpX1 = 0; bpX2 = 0; bpY1 = 0; bpY2 = 0
         fxTimer = 0; fxIndex = 0; fxEnv = 0; fxPhase = 0; sirenTime = 0; noiseLPfx = 0
         for i in 0..<modes.count { modes[i] = (0, 0, 0, 0) }
@@ -1711,34 +1704,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         h += (0.12 + 0.25 * sharp) * sin(v12Phase * 8) + (0.06 + 0.18 * sharp) * sin(v12Phase * 10)
         let gain: Double = (0.35 + 0.65 * thr * 0.25) * vol * 0.5
         return tanh(gain * h / 2.6 * 1.6)
-    }
-
-    // Claude修：油车点火/熄火音效。点火=起动机呜呜声随压缩一顿一顿；熄火=三下渐弱的“突、突、突”。
-    // 每一下都有 8 毫秒起音，避免再出现爆音。
-    private func ignitionSample(sampleRate: Double) -> Double {
-        ignTime += 1 / sampleRate
-        let t = ignTime
-        if ignMode == 1 {
-            if t >= 1.15 { return 0 }
-            let comp: Double = abs(sin(2 * .pi * 3.5 * t))             // 与打火时转速抖动同节奏
-            ignPhase += 2 * .pi * (230 - 70 * comp) / sampleRate       // 压缩时起动机被拖慢
-            if ignPhase > 2 * .pi { ignPhase -= 2 * .pi }
-            var whine: Double = sin(ignPhase) + 0.5 * sin(ignPhase * 2)
-            whine += 0.3 * sin(ignPhase * 3) + 0.2 * sin(ignPhase * 5)
-            let env: Double = min(1, t / 0.03) * min(1, (1.15 - t) / 0.08)
-            return (whine * 0.11 + sin(2 * .pi * 85 * t) * comp * comp * 0.18) * env
-        }
-        let hits: (Double, Double, Double) = (0.12, 0.34, 0.60)
-        var out: Double = 0
-        for i in 0..<3 {
-            let start: Double = i == 0 ? hits.0 : (i == 1 ? hits.1 : hits.2)
-            let u = t - start
-            if u < 0 || u > 0.20 { continue }
-            let level: Double = i == 0 ? 0.30 : (i == 1 ? 0.21 : 0.13)
-            let env: Double = min(1, u / 0.008) * exp(-u / 0.045) * min(1, (0.20 - u) / 0.02)
-            out += (sin(2 * .pi * 78 * u) + 0.4 * sin(2 * .pi * 156 * u)) * level * env
-        }
-        return out
     }
 
     // MARK: - 音频合成
@@ -1823,26 +1788,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 self.cachedResonances = veh.exhaustResonances
             }
             let intervals = self.cachedIntervals
-            // Claude修（提亮提响）：按每辆车自己的点火频率和共振峰分配 24 个泛音，保留车型区别，不含噪声。
-            let presenceF0: Double = rpmNow / 60.0 * veh.firingK
-            var presenceSum: Double = 0
-            for i in 0..<self.presenceAmps.count {
-                let k: Double = Double(i + 1)
-                let f: Double = k * presenceF0
-                var a: Double = 0
-                if f > 90 && f < 2600 {
-                    a = 0.25
-                    for res in self.cachedResonances {
-                        let d: Double = (f - res.0 * 2) / (res.0 * 0.6)
-                        a += res.2 / (1 + d * d)
-                    }
-                    a /= pow(k, 0.6)
-                    a *= min(1, (f - 90) / 60) * min(1, (2600 - f) / 600)   // 两端渐入渐出，避免泛音突然跳出
-                }
-                self.presenceAmps[i] = a
-                presenceSum += a
-            }
-            let presenceNorm: Double = presenceSum > 0 ? 1 / max(1, presenceSum) : 0
             if self.firingIndex >= intervals.count { self.firingIndex = 0 }
             // 排气共振器系数（双极点共振器）：油门深时排气温度高，共振频率微升
             // 2.0.1 低频共振峰加强：最低两个共振峰增益拉高、Q 提高（衰减更慢、
@@ -2278,29 +2223,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     self.bpY2 = self.bpY1; self.bpY1 = y
                     deep = y * boost
                 }
-                // Claude修（提亮提响）：和第一版 V12 一样绕过低通混入。presenceLevel 调大小，0 就是关闭。
-                var presence: Double = 0
-                var bodyTrim: Double = 1
-                if engineSoundOn && veh.hasDeepLayer {
-                    let presenceLevel: Double = 1.0
-                    self.presencePhase += 2 * .pi * presenceF0 / sampleRate
-                    if self.presencePhase > 2 * .pi { self.presencePhase -= 2 * .pi }
-                    for i in 0..<self.presenceAmps.count where self.presenceAmps[i] > 0 {
-                        presence += self.presenceAmps[i] * sin(self.presencePhase * Double(i + 1))
-                    }
-                    let rhythm: Double = 0.65 + 0.35 * self.modEnv     // 跟着各车点火节奏起伏
-                    let level: Double = vol * (0.24 + 0.18 * thr) * presenceLevel
-                    presence *= presenceNorm * level * rhythm * self.shutdownGain * self.shutdownGain
-                    bodyTrim = 0.88                                      // 原声略收一点，留余量防削波
-                }
-                // Claude修：只有油车加点火/熄火声
-                var ignition: Double = 0
-                let isGas: Bool = veh.hasDeepLayer || veh == .v12
-                let ignNow: Int = self.renderStopping ? 2 : (self.renderCranking ? 1 : 0)
-                if ignNow != self.ignMode { self.ignMode = ignNow; self.ignTime = 0; self.ignPhase = 0 }
-                if ignNow != 0 && isGas && engineSoundOn {
-                    ignition = self.ignitionSample(sampleRate: sampleRate) * vol
-                }
                 // 压弯声像偏移：往哪边倾，声音往哪边偏
                 for (idx, buffer) in abl.enumerated() {
                     if let data = buffer.mData {
@@ -2311,7 +2233,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                         let ceiling: Double = isCylinderNamed ? 0.75 : 0.70
                         let drive: Double = isCylinderNamed ? 0.55 : 0.45
                         let engineOut: Double = ceiling * tanh(cleaned * pan * drive / ceiling)
-                        let mixed: Double = (engineOut * bodyTrim + (voice + deep + presence + ignition) * pan) * hornDuck + hornOut   // Claude修：混入新喇叭
+                        let mixed: Double = (engineOut + (voice + deep) * pan) * hornDuck + hornOut   // Claude修：混入新喇叭
                         // Claude修：总输出补约 1.6dB；0.7 以下完全线性，超过才软限幅，避免削波杂音。
                         let loud: Double = mixed * 1.2
                         let mag: Double = abs(loud)
