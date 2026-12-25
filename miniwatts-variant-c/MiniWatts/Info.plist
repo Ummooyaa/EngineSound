@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- C版 1.7.18：1x1 近透明视频通话型 PiP 保活，不用定位。
+	     voip + audio 是视频通话型画中画的后台模式；
+	     无定位后台模式、无定位权限说明，不请求定位。 -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>voip</string>
+	</array>
+	<!-- 灵动岛每秒更新（网速），声明频繁更新提高系统更新预算。 -->
+	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
+	<true/>
+</dict>
+</plist>

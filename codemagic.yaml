@@ -28,6 +28,14 @@ workflows:
           cp -R miniwatts-variant-b/. /tmp/mw/
           cd /tmp/mw && MARKETING_VERSION=1.7.17 CURRENT_PROJECT_VERSION=215 ./scripts/build-ipa.sh
           cp build/export/MiniWatts-unsigned.ipa $CM_BUILD_DIR/MiniWatts-1.7.17-B-low-freq-location.ipa
+      - name: Build C 1.7.18 tiny video-call pip no location
+        script: |
+          rm -rf /tmp/mw && mkdir -p /tmp/mw && tar xzf /tmp/mw.tar.gz -C /tmp/mw --strip-components=1
+          cp -R miniwatts-overlay/. /tmp/mw/
+          cp -R miniwatts-variant-c/. /tmp/mw/
+          cd /tmp/mw && MARKETING_VERSION=1.7.18 CURRENT_PROJECT_VERSION=216 ./scripts/build-ipa.sh
+          cp build/export/MiniWatts-unsigned.ipa $CM_BUILD_DIR/MiniWatts-1.7.18-C-tiny-pip.ipa
     artifacts:
       - MiniWatts-1.7.16-A-pip-location.ipa
       - MiniWatts-1.7.17-B-low-freq-location.ipa
+      - MiniWatts-1.7.18-C-tiny-pip.ipa
