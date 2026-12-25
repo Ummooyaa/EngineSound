@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreLocation
 import AVKit
 import CoreMedia
 import SwiftUI
@@ -24,6 +25,7 @@ final class BackgroundKeepAlive {
     private var controller: AVPictureInPictureController?
     private var proxy: Proxy?
     private var wantsRunning = false
+    private let locationKeepAlive = LocationKeepAlive()
     private var retryCount = 0
     private var frameTask: Task<Void, Never>?
     private var lastStartRequest = Date.distantPast
@@ -44,6 +46,7 @@ final class BackgroundKeepAlive {
     @discardableResult
     func start() -> Bool {
         wantsRunning = true
+        locationKeepAlive.start()
         startFrameLoop()
         if isPlaying { return true }
         guard AVPictureInPictureController.isPictureInPictureSupported() else {
@@ -80,6 +83,7 @@ final class BackgroundKeepAlive {
 
     func stop(deactivateSession: Bool = true) {
         wantsRunning = false
+        locationKeepAlive.stop()
         retryCount = 0
         frameTask?.cancel()
         frameTask = nil
@@ -268,4 +272,56 @@ struct HiddenPiPStage: UIViewRepresentable {
     let keepAlive: BackgroundKeepAlive
     func makeUIView(context: Context) -> UIView { keepAlive.sourceView }
     func updateUIView(_ uiView: UIView, context: Context) {}
+}
+
+/// 后台定位保活：静音/PiP 保活时系统会拦灵动岛更新（活动变灰、
+/// 通知栏提示继续活动），后台定位是系统认的正当后台理由，
+/// 定位会话开着时灵动岛更新能持续送达。用户已同意始终定位、
+/// 费电没关系。低精度（3 公里级）+ 不自动暂停，尽量省电；
+/// 位置只用来保活，不记录不上传。
+final class LocationKeepAlive: NSObject, CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+    private var wantsRunning = false
+    private var requestedAlways = false
+
+    override init() {
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyThreeKilometers
+        manager.distanceFilter = kCLDistanceFilterNone
+        manager.pausesLocationUpdatesAutomatically = false
+        manager.allowsBackgroundLocationUpdates = true
+        manager.showsBackgroundLocationIndicator = false
+    }
+
+    func start() {
+        wantsRunning = true
+        switch manager.authorizationStatus {
+        case .notDetermined, .authorizedWhenInUse:
+            // 先弹使用期间、再升级始终；始终授权后后台定位才生效。
+            // 只请求一次，tick 每秒调 start 别反复弹。
+            if !requestedAlways {
+                requestedAlways = true
+                manager.requestAlwaysAuthorization()
+            }
+        default:
+            break
+        }
+        manager.startUpdatingLocation()
+    }
+
+    func stop() {
+        wantsRunning = false
+        manager.stopUpdatingLocation()
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        if wantsRunning { manager.startUpdatingLocation() }
+    }
+
+    func locationManager(_ manager: CLLocationManager,
+                         didUpdateLocations locations: [CLLocation]) {}
+
+    func locationManager(_ manager: CLLocationManager,
+                         didFailWithError error: any Error) {}
 }

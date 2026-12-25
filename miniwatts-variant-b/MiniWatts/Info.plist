@@ -2,13 +2,18 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- B版 1.7.15：极低频静音保活，audio 后台模式。 -->
+	<!-- B版 1.7.17：极低频静音保活，audio 后台模式。 -->
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>location</string>
 	</array>
 	<!-- 灵动岛每秒更新（网速），声明频繁更新提高系统更新预算，
 	     免得活动被系统因更新太频而结束、岛直接消失。 -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>用于后台保持灵动岛瓦数和网速持续刷新，不记录位置。</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>用于后台保持灵动岛瓦数和网速持续刷新，不记录位置。</string>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
 	<true/>
 </dict>

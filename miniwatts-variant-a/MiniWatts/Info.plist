@@ -2,15 +2,20 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- A版 1.7.14：一条缝采样缓冲 PiP 保活，只需 audio 后台模式
+	<!-- A版 1.7.16：一条缝采样缓冲 PiP 保活，只需 audio 后台模式
 	     （与原悬浮表一致）。1.7.12 视频通话型 PiP 的 voip 已移除：
 	     没有真实通话时 voip 声明帮不上忙。 -->
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>location</string>
 	</array>
 	<!-- 灵动岛每秒更新（网速），声明频繁更新提高系统更新预算，
 	     免得活动被系统因更新太频而结束、岛直接消失。 -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>用于后台保持灵动岛瓦数和网速持续刷新，不记录位置。</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>用于后台保持灵动岛瓦数和网速持续刷新，不记录位置。</string>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
 	<true/>
 </dict>
