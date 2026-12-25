@@ -415,6 +415,17 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("驾驶控制").font(.headline).foregroundStyle(.white)
 
+            // Claude修：喇叭风格选择器，放在喇叭按钮上方；选择由 EngineManager 保存。
+            VStack(alignment: .leading, spacing: 6) {
+                Text("喇叭风格").font(.caption).foregroundStyle(.white.opacity(0.7))
+                Picker("喇叭风格", selection: $engine.hornStyle) {
+                    ForEach(HornStyle.allCases) { style in
+                        Text(style.rawValue).tag(style)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+
             // 喇叭：按住响、松开停（未点火也能按）
             HStack(spacing: 12) {
                 VStack(spacing: 4) {

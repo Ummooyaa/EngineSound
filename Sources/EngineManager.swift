@@ -49,6 +49,15 @@ struct RideRecord: Codable, Identifiable, Equatable {
 }
 
 /// 车型：每种合成参数不同。
+// Claude修：新增喇叭风格，用户要求可选并记住。
+enum HornStyle: String, CaseIterable, Identifiable {
+    case car = "小汽车"
+    case vintage = "老式单音"
+    case truck = "大货车"
+    case train = "火车风笛"
+    var id: String { rawValue }
+}
+
 enum VehicleType: String, CaseIterable, Identifiable {
     case v8 = "V8 肌肉"
     case v12 = "V12 超跑"
@@ -70,6 +79,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
     case taiko = "太鼓鼓点"
     case animal = "动物叫声"
     case woodFish = "木鱼"        // Claude修：新增
+    case bassDrop = "深低音砸"    // Claude修：新增趣味模式
     case bikeBell = "自行车铃"    // Claude修：新增
     case policeSiren = "美式警车警笛"
     case fireSiren = "美式消防车警笛"
@@ -101,6 +111,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .taiko: return "咚咚太鼓，越快越燃"
         case .animal: return "小动物叫声轮换，越快越热闹"
         case .woodFish: return "笃笃木鱼，越快敲得越急"
+        case .bassDrop: return "蓄势后重低音砸下，越快越密"   // Claude修：新增
         case .bikeBell: return "叮铃铃车铃，越快响得越勤"
         case .policeSiren: return "Wail 长鸣扫频，公共道路慎用"
         case .fireSiren: return "Yelp 急促扫频，公共道路慎用"
@@ -132,6 +143,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .taiko: return "circle.circle.fill"
         case .animal: return "cat.fill"
         case .woodFish: return "circle.fill"
+        case .bassDrop: return "hifispeaker.fill"   // Claude修：新增
         case .bikeBell: return "bicycle"
         case .policeSiren: return "shield.fill"
         case .fireSiren: return "flame.fill"
@@ -161,7 +173,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .windChime: return 800
         case .taiko: return 800
         case .animal: return 800
-        case .woodFish, .bikeBell: return 800
+        case .woodFish, .bikeBell, .bassDrop: return 800
         case .policeSiren: return 800
         case .fireSiren: return 800
         case .ambulanceSiren: return 800
@@ -190,7 +202,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .windChime: return 8000
         case .taiko: return 8000
         case .animal: return 8000
-        case .woodFish, .bikeBell: return 8000
+        case .woodFish, .bikeBell, .bassDrop: return 8000
         case .policeSiren: return 8000
         case .fireSiren: return 8000
         case .ambulanceSiren: return 8000
@@ -220,7 +232,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .windChime: return 1.0
         case .taiko: return 1.0
         case .animal: return 1.0
-        case .woodFish, .bikeBell: return 1.0
+        case .woodFish, .bikeBell, .bassDrop: return 1.0
         case .policeSiren: return 1.0
         case .fireSiren: return 1.0
         case .ambulanceSiren: return 1.0
@@ -271,7 +283,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .windChime: return Array(repeating: 90, count: 8)
         case .taiko: return Array(repeating: 90, count: 8)
         case .animal: return Array(repeating: 90, count: 8)
-        case .woodFish, .bikeBell: return Array(repeating: 90, count: 8)
+        case .woodFish, .bikeBell, .bassDrop: return Array(repeating: 90, count: 8)
         case .policeSiren: return Array(repeating: 90, count: 8)
         case .fireSiren: return Array(repeating: 90, count: 8)
         case .ambulanceSiren: return Array(repeating: 90, count: 8)
@@ -302,7 +314,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .windChime: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
         case .taiko: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
         case .animal: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
-        case .woodFish, .bikeBell: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
+        case .woodFish, .bikeBell, .bassDrop: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
         case .policeSiren: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
         case .fireSiren: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
         case .ambulanceSiren: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
@@ -332,7 +344,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .windChime: return 600
         case .taiko: return 600
         case .animal: return 600
-        case .woodFish, .bikeBell: return 600
+        case .woodFish, .bikeBell, .bassDrop: return 600
         case .policeSiren: return 600
         case .fireSiren: return 600
         case .ambulanceSiren: return 600
@@ -357,7 +369,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .windChime: return 0.2
         case .taiko: return 0.2
         case .animal: return 0.2
-        case .woodFish, .bikeBell: return 0.2
+        case .woodFish, .bikeBell, .bassDrop: return 0.2
         case .policeSiren: return 0.2
         case .fireSiren: return 0.2
         case .ambulanceSiren: return 0.2
@@ -385,7 +397,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .windChime: return 0.1
         case .taiko: return 0.1
         case .animal: return 0.1
-        case .woodFish, .bikeBell: return 0.1
+        case .woodFish, .bikeBell, .bassDrop: return 0.1
         case .policeSiren: return 0.1
         case .fireSiren: return 0.1
         case .ambulanceSiren: return 0.1
@@ -415,7 +427,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .windChime: return 4.0
         case .taiko: return 4.0
         case .animal: return 4.0
-        case .woodFish, .bikeBell: return 4.0
+        case .woodFish, .bikeBell, .bassDrop: return 4.0
         case .policeSiren: return 4.0
         case .fireSiren: return 4.0
         case .ambulanceSiren: return 4.0
@@ -436,7 +448,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .windChime: return 0.30
         case .taiko: return 0.30
         case .animal: return 0.30
-        case .woodFish, .bikeBell: return 0.30
+        case .woodFish, .bikeBell, .bassDrop: return 0.30
         case .policeSiren: return 0.30
         case .fireSiren: return 0.30
         case .ambulanceSiren: return 0.30
@@ -487,6 +499,13 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var hardwareStatusText = "点火后开始识别硬件"
     // 1.8 喇叭 / 转向灯 / 冷启动 / 排气阀门
     @Published var isHornPressed = false
+    // Claude修：喇叭风格，改动即保存，下次打开沿用。
+    @Published var hornStyle: HornStyle = .car {
+        didSet {
+            renderHornStyle = hornStyle
+            UserDefaults.standard.set(hornStyle.rawValue, forKey: "hornStyle")
+        }
+    }
     @Published var turnSignal: TurnSignal = .off
     @Published var exhaustValveOpen = true       // 开=炸，关=闷
     @Published var isColdStart = false           // 冷启动高怠速暖机中
@@ -587,6 +606,13 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var renderLean: Double = 0            // -1~1，压弯方向与幅度
     private var renderGrade: Double = 0           // -1~1，上坡负荷
     private var renderHorn = false
+    private var renderHornStyle: HornStyle = .car          // Claude修：渲染线程用的喇叭风格
+    private var hornTime: Double = 0                        // Claude修：本次按下已响时长
+    private var hornPhases: [Double] = [0, 0, 0, 0]         // Claude修：新喇叭的相位(预分配)
+    private var hornNoiseLP: Double = 0                     // Claude修：气喇叭气声
+    private var dropTime: Double = 0                        // Claude修：深低音砸的节奏状态
+    private var dropStep = 0
+    private var dropPhase: Double = 0
     private var renderTurnSignal: TurnSignal = .off
     private var renderExhaustValveOpen = true
     private var renderColdFactor: Double = 0
@@ -701,6 +727,11 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         locationManager.distanceFilter = 1
         locationManager.activityType = .automotiveNavigation
         overspeedEnabled = UserDefaults.standard.bool(forKey: "overspeedEnabled")
+        // Claude修：读取上次选的喇叭风格
+        if let raw = UserDefaults.standard.string(forKey: "hornStyle"), let saved = HornStyle(rawValue: raw) {
+            hornStyle = saved
+            renderHornStyle = saved
+        }
         if UserDefaults.standard.object(forKey: "hapticsEnabled") != nil {
             hapticsEnabled = UserDefaults.standard.bool(forKey: "hapticsEnabled")
         }
@@ -1632,14 +1663,44 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 let gap: Double = fxIndex % 4 == 2 ? 0.5 : 1.0
                 fxTimer = (0.70 - 0.50 * intensity) * gap
             }
-        case .woodFish:    // Claude修：新增木鱼，空腔木头的短促共鸣
+        case .woodFish:    // Claude修：木鱼重做。一个主空腔音为主、泛音很快消失，加极短的槌击瞬态（原来三个音太像电子敲击）
             if fxTimer <= 0 {
                 fxIndex += 1
-                strike(520, 0.055, 0.70)
-                strike(1180, 0.022, 0.30)
-                strike(2150, 0.008, 0.12)
+                strike(590, 0.075, 0.75)
+                strike(571, 0.040, 0.25)    // 邻近频率：收尾时音高略往下掉
+                strike(1610, 0.012, 0.22)
+                fxEnv = 1
                 fxTimer = 0.95 - 0.75 * intensity
             }
+            fxEnv *= exp(-1 / (sampleRate * 0.0016))
+            noiseLPfx += 0.30 * (fastNoise() - noiseLPfx)
+            extra = noiseLPfx * fxEnv * 0.55
+        case .bassDrop:    // Claude修：新增“深低音砸”。安静蓄势→砸下，45/43/40/36Hz 阶梯下行，带抖动和二三次谐波
+            let build: Double = 1.5 - 1.1 * intensity
+            let hit: Double = 1.2 - 0.6 * intensity
+            dropTime += dt
+            if dropTime >= build + hit {
+                dropTime = 0
+                dropStep = (dropStep + 1) % 4
+            }
+            let steps: [Double] = [45, 43, 40, 36]
+            var f: Double = steps[dropStep]
+            var amp: Double = 0
+            if dropTime < build {
+                let t: Double = dropTime / build      // 蓄势：很轻、渐强，末尾留一小段静音
+                f *= 2
+                amp = t < 0.85 ? 0.07 * t : 0.07 * max(0, (0.93 - t) / 0.08)
+            } else {
+                let t: Double = dropTime - build
+                let wobble: Double = sin(2 * .pi * (5 + 4 * intensity) * t)
+                f += 1.5 * wobble
+                amp = min(1, t / 0.008) * min(1, (hit - t) / (hit * 0.3)) * (0.72 + 0.28 * wobble)
+            }
+            dropPhase += 2 * .pi * f * dt
+            if dropPhase > 2 * .pi { dropPhase -= 2 * .pi }
+            var tone: Double = sin(dropPhase) + 0.38 * sin(2 * dropPhase)
+            tone += 0.20 * sin(3 * dropPhase)
+            return tone / 1.35 * amp * vol * 0.90
         case .bikeBell:    // Claude修：新增车铃，拨一下铃锤快速连击金属铃盖
             if fxTimer <= 0 {
                 fxIndex += 1
@@ -1831,6 +1892,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         deepPhase = 0; deepSmooth = 0
         fxTimer = 0; fxIndex = 0; fxEnv = 0; fxPhase = 0; sirenTime = 0; noiseLPfx = 0
         for i in 0..<modes.count { modes[i] = (0, 0, 0, 0) }
+        dropTime = 0; dropStep = 0; dropPhase = 0
         for i in 0..<stringBuf.count { stringBuf[i] = 0 }
     }
 
@@ -1841,6 +1903,42 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         noiseSeed ^= noiseSeed >> 7
         noiseSeed ^= noiseSeed << 17
         return Double(noiseSeed >> 11) * (2.0 / 9007199254740992.0) - 1
+    }
+
+    // Claude修：三种新喇叭。在引擎低通之后混入，不经过也不改动引擎/降噪链路。
+    private func styledHorn(_ style: HornStyle, sampleRate: Double) -> Double {
+        hornTime += 1 / sampleRate
+        let freqs: (Double, Double, Double, Double)
+        let count: Int
+        let harmonics: Int
+        switch style {
+        case .vintage: freqs = (350, 0, 0, 0); count = 1; harmonics = 6
+        case .truck:   freqs = (155, 185, 233, 0); count = 3; harmonics = 8
+        default:       freqs = (185, 233, 277, 370); count = 4; harmonics = 4
+        }
+        var sum: Double = 0
+        for v in 0..<count {
+            let f: Double = v == 0 ? freqs.0 : (v == 1 ? freqs.1 : (v == 2 ? freqs.2 : freqs.3))
+            hornPhases[v] += 2 * .pi * f / sampleRate
+            if hornPhases[v] > 2 * .pi { hornPhases[v] -= 2 * .pi }
+            for k in 1...harmonics {
+                sum += sin(hornPhases[v] * Double(k)) / Double(k)
+            }
+        }
+        switch style {
+        case .vintage:   // 膜片振动的“得儿得儿”颤音
+            let flutter: Double = 0.65 + 0.35 * sin(2 * .pi * 22 * hornTime)
+            return tanh(sum * 1.1) * flutter * 0.38
+        case .truck:     // 低沉和音 + 少量低通气声
+            hornNoiseLP += 0.08 * (fastNoise() - hornNoiseLP)
+            let air: Double = hornNoiseLP * (0.20 + 0.50 * exp(-hornTime * 9))
+            let attack: Double = min(1, hornTime / 0.04)
+            return tanh((sum * 0.75 + air) * attack) * 0.60
+        default:         // 火车风笛：四音和弦，缓起、轻微起伏
+            let attack: Double = min(1, hornTime / 0.28)
+            let swell: Double = 0.92 + 0.08 * sin(2 * .pi * 3.2 * hornTime)
+            return tanh(sum * 0.55) * attack * swell * 0.55
+        }
     }
 
     // MARK: - 音频合成
@@ -1872,7 +1970,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             let engineSoundOn = rpmNow > 30 || (stopping && self.shutdownGain > 0.0005)
             if !stopping && engineSoundOn && self.shutdownGain == 0 { self.resetEngineFilters() }
 
-            guard self.renderRunning && (engineSoundOn || reverse || overspeed || horn || turnSignal != .off) else {
+            guard self.renderRunning && (engineSoundOn || reverse || overspeed || horn || self.hornGainSmooth > 0.001 || turnSignal != .off) else {   // Claude修：松开喇叭让尾音淡出，避免咔哒
                 for buffer in abl {
                     if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) }
                 }
@@ -1911,7 +2009,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             // Claude修：趣味/警笛模式去掉气流轰鸣噪声和超低八度，保留引擎脉冲底衬（减小音量）。
             let quietBed: Bool
             switch veh {
-            case .guzheng, .windChime, .taiko, .animal, .woodFish, .bikeBell, .policeSiren, .fireSiren, .ambulanceSiren: quietBed = true
+            case .guzheng, .windChime, .taiko, .animal, .woodFish, .bikeBell, .bassDrop, .policeSiren, .fireSiren, .ambulanceSiren: quietBed = true
             default: quietBed = false
             }
             // Claude修：原输出峰值只有约 0.2~0.3，余量很大，引擎声整体补约 +3.5dB（后面仍有 tanh 保护）。
@@ -1998,7 +2096,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             case .windChime: bassWeight = 0.7
             case .taiko: bassWeight = 1.15
             case .animal: bassWeight = 0.8
-            case .woodFish, .bikeBell: bassWeight = 0.8
+            case .woodFish, .bikeBell, .bassDrop: bassWeight = 0.8
             case .policeSiren: bassWeight = 0.8
             case .fireSiren: bassWeight = 0.8
             case .ambulanceSiren: bassWeight = 0.8
@@ -2230,7 +2328,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 sample = (sampleL + sampleR) / 2
                 if engineSoundOn {
                     var bed: Double = subOsc * exhaustPulse + infraOsc * (0.85 + 0.3 * mod) + rumble * 0.28
-                    if quietBed { bed *= 0.55 }   // Claude修：趣味模式引擎底衬调小，别盖住主音效
+                    if quietBed { bed *= (veh == .bassDrop ? 0.12 : 0.55) }   // Claude修：深低音砸需要安静蓄势   // Claude修：趣味模式引擎底衬调小，别盖住主音效
                     sample += bed * self.bassGainSmooth * engineGain
                 }
                 // Claude修：喷气(第一版)和动物叫声在所有低通之后再混入，不会被闷掉或压得太小。
@@ -2272,7 +2370,17 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 // 喇叭：双音（汽车 400+500Hz，摩托单高音约 520Hz）+ 谐波，按住响松开停，
                 // 增益平滑防咔哒；独立音量，未点火也能按。
                 self.hornGainSmooth += ((horn ? 1.0 : 0.0) - self.hornGainSmooth) * 0.0018
-                if self.hornGainSmooth > 0.001 {
+                // Claude修：小汽车保持原代码和原链路；其他风格单独合成，最后混入。
+                var hornOut: Double = 0
+                var hornDuck: Double = 1
+                let style = self.renderHornStyle
+                if self.hornGainSmooth <= 0.001 { self.hornTime = 0 }
+                if self.hornGainSmooth > 0.001 && style != .car {
+                    hornOut = self.styledHorn(style, sampleRate: sampleRate) * max(vol, 0.35) * self.hornGainSmooth
+                    // Claude修：大喇叭响时把引擎压低，留出余量防削波
+                    if style != .vintage { hornDuck = 1 - 0.65 * self.hornGainSmooth }
+                }
+                if self.hornGainSmooth > 0.001 && style == .car {
                     let isBike = veh == .motorcycle || veh == .harley || veh == .kawasaki || veh == .ducati
                     let f1 = isBike ? 520.0 : 400.0
                     let f2 = isBike ? 660.0 : 500.0
@@ -2348,7 +2456,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                         let ceiling: Double = isCylinderNamed ? 0.75 : 0.70
                         let drive: Double = isCylinderNamed ? 0.55 : 0.45
                         let engineOut: Double = ceiling * tanh(cleaned * pan * drive / ceiling)
-                        let mixed: Double = engineOut + (voice + deep) * pan
+                        let mixed: Double = (engineOut + (voice + deep) * pan) * hornDuck + hornOut   // Claude修：混入新喇叭
                         ptr[frame] = Float(max(-0.95, min(0.95, mixed)))
                     }
                 }
