@@ -12,15 +12,17 @@ enum Racing {
 
 extension View {
     func racingCard() -> some View {
-        self.background(Racing.card, in: RoundedRectangle(cornerRadius: 20))
+        // Claude修（卡顿）：阴影原来套在整张卡片内容上，每次刷新都要离屏渲染；改为只加在底板上。
+        self.background(RoundedRectangle(cornerRadius: 20).fill(Racing.card)
+                .shadow(color: .black.opacity(0.35), radius: 10, y: 4))
             .overlay(RoundedRectangle(cornerRadius: 20).stroke(Racing.border, lineWidth: 1))
-            .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
     }
 }
 
 struct ContentView: View {
     @StateObject private var engine = EngineManager()
     @State private var overspeedFlash = false
+    @AppStorage("statsEnabled") private var statsEnabled = true   // Claude修
 
     /// 界面徽标直接读 IPA 的真实版本（Info.plist），和侧载页显示永远一致，不再写死。
     private var appVersionText: String {
@@ -36,10 +38,16 @@ struct ContentView: View {
                 gaugeCard
                 controlsCard   // Claude修：点火/转向/喇叭/倒车上移到仪表下方
                 if engine.mode == .manual { manualCard }
-                CollapsibleCard(title: "加速计时 · 0~35 码", icon: "timer") { accelerationCard }   // Claude修：可展开
-                CollapsibleCard(title: "骑行统计", icon: "map.fill") { tripCard }
+                // Claude修：加速计时和骑行统计总开关，关掉后整块不渲染
+                Toggle("加速计时 / 骑行统计", isOn: $statsEnabled)
+                    .font(.headline).foregroundStyle(.white)
+                    .padding().racingCard()
+                    .onChange(of: statsEnabled) { _, on in engine.setAccelTimerEnabled(on) }
+                if statsEnabled {
+                    CollapsibleCard(title: "加速计时 · 0~35 码", icon: "timer") { accelerationCard }
+                    CollapsibleCard(title: "骑行统计", icon: "map.fill") { tripCard }
+                }
                 vehicleCard
-                modeCard
                 CollapsibleCard(title: "更多设置（硬件 / 超速 / 提示）", icon: "slider.horizontal.3") {
                     VStack(spacing: 16) {
                         hardwareCard
@@ -256,8 +264,6 @@ struct ContentView: View {
                 }
             }
         }
-        .padding()
-        .racingCard()
         .overlay {
             if engine.accelTimerState == .ready {
                 RoundedRectangle(cornerRadius: 20).stroke(Color.green.opacity(0.7), lineWidth: 2)
@@ -381,8 +387,6 @@ struct ContentView: View {
                     .font(.caption).foregroundStyle(.white.opacity(0.55))
             }
         }
-        .padding()
-        .racingCard()
         .overlay {
             if engine.tripActive {
                 RoundedRectangle(cornerRadius: 20).stroke(Color.green.opacity(0.55), lineWidth: 2)
@@ -508,6 +512,17 @@ struct ContentView: View {
                 .labelsHidden()
                 .tint(Racing.accent)
             }
+
+            // Claude修：GPS / 手动模式移到排气阀门下面
+            Picker("模式", selection: Binding(
+                get: { engine.mode },
+                set: { engine.setMode($0) }
+            )) {
+                ForEach(DriveMode.allCases) { m in
+                    Text(m.rawValue).tag(m)
+                }
+            }
+            .pickerStyle(.segmented)
         }
         .padding()
         .racingCard()
@@ -573,27 +588,6 @@ struct ContentView: View {
                     .tint(engine.vehicle == v ? .orange : .white.opacity(0.35))
                 }
             }
-        }
-        .padding()
-        .racingCard()
-    }
-
-    private var modeCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("模式").font(.headline)
-            Picker("模式", selection: Binding(
-                get: { engine.mode },
-                set: { engine.setMode($0) }
-            )) {
-                ForEach(DriveMode.allCases) { m in
-                    Text(m.rawValue).tag(m)
-                }
-            }
-            .pickerStyle(.segmented)
-            Text(engine.mode == .gps
-                 ? "骑电瓶车用：时速 0~35 直接映射转速，35 码拉满红线，无换挡。加速更炸，收油回火。"
-                 : "在家演示：拖油门滑杆轰油门。")
-                .font(.footnote).foregroundStyle(.secondary)
         }
         .padding()
         .racingCard()
