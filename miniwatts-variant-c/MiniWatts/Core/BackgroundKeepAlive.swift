@@ -21,6 +21,8 @@ final class BackgroundKeepAlive {
     /// PiP 窗口里显示的内容视图：1x1 近透明，5fps 黑白交替
     /// 保证内容真实变化，系统才认它在活动。
     private let contentView = UIView()
+    /// ContentSource 要的是 contentViewController，把 contentView 包一层。
+    private let contentViewController = UIViewController()
     private var controller: AVPictureInPictureController?
     private var proxy: Proxy?
     private var wantsRunning = false
@@ -38,6 +40,9 @@ final class BackgroundKeepAlive {
         sourceView.backgroundColor = UIColor.white.withAlphaComponent(0.01)
         contentView.isUserInteractionEnabled = false
         contentView.backgroundColor = UIColor.white.withAlphaComponent(0.01)
+        contentView.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+        contentViewController.view = contentView
+        contentViewController.preferredContentSize = CGSize(width: 1, height: 1)
     }
 
     @discardableResult
@@ -102,7 +107,7 @@ final class BackgroundKeepAlive {
         let proxy = Proxy(owner: self)
         let source = AVPictureInPictureController.ContentSource(
             activeVideoCallSourceView: sourceView,
-            contentView: contentView)
+            contentViewController: contentViewController)
         let controller = AVPictureInPictureController(contentSource: source)
         controller.delegate = proxy
         // 1x1：窗口压到最小。系统可能按最小尺寸放大，
