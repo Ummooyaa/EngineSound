@@ -22,6 +22,7 @@ final class BackgroundKeepAlive {
     /// 还想不想保活。中断结束/媒体服务重置后靠它决定要不要自动恢复；
     /// 主动 stop 后为 false，不会被通知误拉起。
     private var wantsRunning = false
+    private var watchdog: Task<Void, Never>?
 
     /// 静音是否真在播。RootView 靠它判断后台要不要 pause tick，
     /// tick 自愈也靠它发现保活掉了重新拉起。
@@ -39,6 +40,7 @@ final class BackgroundKeepAlive {
     @discardableResult
     func start() -> Bool {
         wantsRunning = true
+        startWatchdog()
         if isPlaying { return true }
         do {
             let session = AVAudioSession.sharedInstance()
@@ -70,6 +72,8 @@ final class BackgroundKeepAlive {
     /// 一起掐掉，调用方传 `deactivateSession: false`。
     func stop(deactivateSession: Bool = true) {
         wantsRunning = false
+        watchdog?.cancel()
+        watchdog = nil
         player.stop()
         engine.stop()
         if deactivateSession {
@@ -99,10 +103,23 @@ final class BackgroundKeepAlive {
         // 比真静音/极小声大，系统更可能认「正在播放」。不保证有效。
         for channel in 0..<2 {
             for i in 0..<Int(sampleRate) {
-                channels[channel][i] = Float(0.03 * sin(2 * Double.pi * 16 * Double(i) / sampleRate))
+                channels[channel][i] = Float(0.15 * sin(2 * Double.pi * 18 * Double(i) / sampleRate))
             }
         }
         return buffer
+    }
+
+    /// 看门狗：每 5 秒检查一次，引擎被系统/别的 App 停掉而进程
+    /// 还活着时立刻拉回来。1.7.13 坚持不久可能就是中断后没恢复
+    /// （shouldResume 为 false 时旧代码直接放弃）。
+    private func startWatchdog() {
+        guard watchdog == nil else { return }
+        watchdog = Task { @MainActor [weak self] in
+            while let self, wantsRunning, !Task.isCancelled {
+                if !isPlaying { start() }
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
     }
 
     /// 中断（来电、闹钟、别的 App 抢音频）和媒体服务重置都会把
@@ -120,8 +137,13 @@ final class BackgroundKeepAlive {
             let shouldResume = (note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt)
                 .map { AVAudioSession.InterruptionOptions(rawValue: $0).contains(.shouldResume) }
                 ?? false
+            _ = shouldResume
             Task { @MainActor [weak self] in
-                guard let self, wantsRunning, type == .ended, shouldResume else { return }
+                guard let self, wantsRunning, type == .ended else { return }
+                // 不管系统说不说 shouldResume 都试着恢复，
+                // 失败了看门狗 5 秒后再拉。
+                try? await Task.sleep(for: .seconds(1))
+                guard wantsRunning, !isPlaying else { return }
                 start()
             }
         })
@@ -137,6 +159,16 @@ final class BackgroundKeepAlive {
                 player.stop()
                 engine.stop()
                 buffer = nil
+                start()
+            }
+        })
+        observers.append(center.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: nil
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, wantsRunning, !isPlaying else { return }
                 start()
             }
         })

@@ -14,20 +14,20 @@ workflows:
       - name: Fetch upstream MiniWatts
         script: |
           curl -sL https://codeload.github.com/ResistanceTo/MiniWatts/tar.gz/f39623f3bc4c7dc6ea436c2392499ee51a4d657e -o /tmp/mw.tar.gz
-      - name: Build A 1.7.12 hidden PiP
+      - name: Build A 1.7.14 pip slit
         script: |
           rm -rf /tmp/mw && mkdir -p /tmp/mw && tar xzf /tmp/mw.tar.gz -C /tmp/mw --strip-components=1
           cp -R miniwatts-overlay/. /tmp/mw/
           cp -R miniwatts-variant-a/. /tmp/mw/
-          cd /tmp/mw && MARKETING_VERSION=1.7.12 CURRENT_PROJECT_VERSION=210 ./scripts/build-ipa.sh
-          cp build/export/MiniWatts-unsigned.ipa $CM_BUILD_DIR/MiniWatts-1.7.12-A-hidden-pip.ipa
-      - name: Build B 1.7.13 low freq
+          cd /tmp/mw && MARKETING_VERSION=1.7.14 CURRENT_PROJECT_VERSION=212 ./scripts/build-ipa.sh
+          cp build/export/MiniWatts-unsigned.ipa $CM_BUILD_DIR/MiniWatts-1.7.14-A-pip-slit.ipa
+      - name: Build B 1.7.15 low freq
         script: |
           rm -rf /tmp/mw && mkdir -p /tmp/mw && tar xzf /tmp/mw.tar.gz -C /tmp/mw --strip-components=1
           cp -R miniwatts-overlay/. /tmp/mw/
           cp -R miniwatts-variant-b/. /tmp/mw/
-          cd /tmp/mw && MARKETING_VERSION=1.7.13 CURRENT_PROJECT_VERSION=211 ./scripts/build-ipa.sh
-          cp build/export/MiniWatts-unsigned.ipa $CM_BUILD_DIR/MiniWatts-1.7.13-B-low-freq.ipa
+          cd /tmp/mw && MARKETING_VERSION=1.7.15 CURRENT_PROJECT_VERSION=213 ./scripts/build-ipa.sh
+          cp build/export/MiniWatts-unsigned.ipa $CM_BUILD_DIR/MiniWatts-1.7.15-B-low-freq.ipa
     artifacts:
-      - MiniWatts-1.7.12-A-hidden-pip.ipa
-      - MiniWatts-1.7.13-B-low-freq.ipa
+      - MiniWatts-1.7.14-A-pip-slit.ipa
+      - MiniWatts-1.7.15-B-low-freq.ipa

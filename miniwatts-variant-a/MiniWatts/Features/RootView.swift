@@ -26,8 +26,14 @@ struct RootView: View {
         }
         .tint(.mwAccent)
         .background { ScreenAwakeHolder() }
-        // A版：微型画中画源视图挂层级居中，透明看不见。
-        .background { HiddenPiPStage(keepAlive: keepAlive).frame(width: 160, height: 90).allowsHitTesting(false) }
+        // A版 1.7.14：一条缝 PiP 源视图，挂法与原悬浮表一致
+        // （16x9、opacity 0.02），采样缓冲层在屏幕上系统才开窗。
+        .background(alignment: .topLeading) {
+            HiddenPiPStage(keepAlive: keepAlive)
+                .frame(width: 16, height: 9)
+                .opacity(0.02)
+                .allowsHitTesting(false)
+        }
         // The layer Picture in Picture draws from has to be on screen for the system
         // to open a window from it, so it sits here, a few points across, for the
         // life of the app. Nothing is ever read off it here.
@@ -60,8 +66,15 @@ struct RootView: View {
                 // Muse改：保活自愈。后台 tick 里发现静音没在播就
                 // 重新拉起（重复调用安全）。悬浮表在跑时它自己就是
                 // PiP 保活，不再叠静音。
-                if UIApplication.shared.applicationState == .background,
-                   monitor.keepsAliveInBackground,
+                // A版：同一 App 只能开一个 PiP。用户开原悬浮表时
+                // 先停一条缝保活，别挡住悬浮窗；悬浮表关了下个
+                // tick 自愈会把一条缝拉回来。
+                if floatingMeter.isRunning, keepAlive.isPlaying {
+                    keepAlive.stop(deactivateSession: false)
+                }
+                // 前台后台都自愈：一条缝被系统收掉或被悬浮表挤掉后，
+                // 下个 tick 就拉回来，不等切后台。
+                if monitor.keepsAliveInBackground,
                    monitor.showsLiveActivityWhileCharging,
                    !floatingMeter.isRunning,
                    !keepAlive.isPlaying {
