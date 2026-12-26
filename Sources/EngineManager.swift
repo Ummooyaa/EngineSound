@@ -2280,7 +2280,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                         // 2.1.6：倒车声加大（0.30→0.48）并叠二次谐波，小喇叭也听得清
                         let beep: Double = sin(2 * .pi * 1000 * self.beepTime)
                             + 0.35 * sin(2 * .pi * 2000 * self.beepTime)
-                        sample += beep * 0.48 * max(vol, 0.35) * env
+                        sample += beep * 0.85 * max(vol, 0.6) * env
                     }
                 }
                 if overspeed {
