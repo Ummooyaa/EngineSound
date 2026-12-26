@@ -23,6 +23,7 @@ struct ContentView: View {
     @StateObject private var engine = EngineManager()
     @State private var overspeedFlash = false
     @AppStorage("statsEnabled") private var statsEnabled = true   // Claude修
+    @State private var selfTest: Double = 0   // Claude修：仪表自检动画
 
     /// 界面徽标直接读 IPA 的真实版本（Info.plist），和侧载页显示永远一致，不再写死。
     private var appVersionText: String {
@@ -31,14 +32,21 @@ struct ContentView: View {
         return "\(v) (\(b))"
     }
 
+    // Claude修：车机风三页布局（驾驶 / 车型 / 记录），不用一直往下滑
     var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
+        TabView {
+            page {
                 header
                 gaugeCard
-                controlsCard   // Claude修：点火/转向/喇叭/倒车上移到仪表下方
+                controlsCard
                 if engine.mode == .manual { manualCard }
-                // Claude修：加速计时和骑行统计总开关，关掉后整块不渲染
+            }
+            .tabItem { Label("驾驶", systemImage: "gauge.with.needle") }
+
+            page { vehicleCard }
+                .tabItem { Label("车型", systemImage: "car.fill") }
+
+            page {
                 Toggle("加速计时 / 骑行统计", isOn: $statsEnabled)
                     .font(.headline).foregroundStyle(.white)
                     .padding().racingCard()
@@ -47,75 +55,66 @@ struct ContentView: View {
                     CollapsibleCard(title: "加速计时 · 0~35 码", icon: "timer") { accelerationCard }
                     CollapsibleCard(title: "骑行统计", icon: "map.fill") { tripCard }
                 }
-                vehicleCard
-                CollapsibleCard(title: "更多设置（硬件 / 超速 / 提示）", icon: "slider.horizontal.3") {
-                    VStack(spacing: 16) {
-                        hardwareCard
-                        overspeedCard
-                        tipsCard
-                    }
-                }
+                overspeedCard
+                tipsCard
             }
-            .padding()
+            .tabItem { Label("记录", systemImage: "list.bullet.rectangle") }
         }
-        .background(
-            LinearGradient(colors: [Racing.bgTop, Racing.bgBottom],
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
-        )
         .preferredColorScheme(.dark)
         .tint(Racing.accent)
     }
 
-    private var header: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 10) {
-                Image(systemName: "flag.checkered")
-                    .font(.title2.bold()).foregroundStyle(Racing.accent)
-                Text("声浪模拟").font(.largeTitle.bold()).foregroundStyle(.white)
-                Text(appVersionText)
-                    .font(.caption.bold()).foregroundStyle(.white)
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(LinearGradient(colors: [Racing.accent, Racing.accent2],
-                                               startPoint: .leading, endPoint: .trailing),
-                                in: Capsule())
-            }
-            Text("ENGINE SOUND · 时速 0~35 直接拉满声浪")
-                .font(.caption.bold()).foregroundStyle(.white.opacity(0.55))
-                .tracking(1.5)
+    private func page<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        ScrollView {
+            VStack(spacing: 14) { content() }
+                .padding()
         }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 4)
+        .background(
+            LinearGradient(colors: [Color.black, Racing.bgBottom], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+        )
+    }
+
+    private var header: some View {
+        HStack {
+            Image(systemName: "flag.checkered").foregroundStyle(Racing.accent)
+            Text("声浪模拟").font(.headline).foregroundStyle(.white)
+            Text(appVersionText).font(.caption2).foregroundStyle(.secondary)
+            Spacer()
+            Circle().fill(engine.isRunning ? Color.green : Color.gray).frame(width: 8, height: 8)
+            Text(engine.vehicle.rawValue).font(.caption.bold()).foregroundStyle(Racing.accent)
+        }
     }
 
     private var gaugeCard: some View {
         VStack(spacing: 8) {
-            // Claude修：左转速、右时速，缩小转速表
-            HStack(spacing: 8) {
-                VStack(spacing: 2) {
-                    RPMGauge(rpm: engine.rpm, redline: engine.vehicle.redlineRPM)
-                        .frame(height: 130)
-                        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: engine.rpm)
-                    Text("\(Int(engine.rpm.rounded())) rpm")
-                        .font(.subheadline.bold().monospacedDigit()).foregroundStyle(.white)
+            // Claude修：双弧形仪表；点火时指针扫一圈自检
+            HStack(spacing: 6) {
+                ArcGauge(value: max(engine.rpm, selfTest * engine.vehicle.redlineRPM),
+                         maxValue: engine.vehicle.redlineRPM * 1.07,
+                         text: "\(Int(engine.rpm.rounded()))", unit: "RPM", warnFrom: 0.82)
+                ArcGauge(value: max(engine.speedKmh, selfTest * 40),
+                         maxValue: 40,
+                         text: "\(Int(engine.speedKmh.rounded()))", unit: "km/h", warnFrom: 0.88)
+            }
+            .frame(height: 165)
+            .animation(.easeOut(duration: 0.18), value: engine.rpm)
+            .animation(.easeOut(duration: 0.18), value: engine.speedKmh)
+            .onChange(of: engine.isStarting) { _, starting in
+                guard starting else { return }
+                withAnimation(.easeInOut(duration: 0.45)) { selfTest = 1 }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    withAnimation(.easeInOut(duration: 0.45)) { selfTest = 0 }
                 }
-                .frame(maxWidth: .infinity)
-                VStack(spacing: 0) {
-                    Text("\(Int(engine.speedKmh.rounded()))")
-                        .font(.system(size: 64, weight: .heavy, design: .rounded).monospacedDigit())
-                        .foregroundStyle(engine.isOverspeed ? .red : .white)
-                        .contentTransition(.numericText())
-                        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: Int(engine.speedKmh.rounded()))
-                    Text("km/h · 码").font(.subheadline.bold()).foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity)
             }
             if engine.isOverspeed {
                 Label("超速！超过 \(Int(engine.overspeedLimitKmh)) 码", systemImage: "exclamationmark.triangle.fill")
                     .font(.headline.bold()).foregroundStyle(.red)
             }
-            HStack(spacing: 24) {
-                statView(title: "油门", value: "\(Int(engine.throttle * 100))", unit: "%")
+            HStack(spacing: 8) {
+                Text("油门").font(.caption).foregroundStyle(.secondary)
+                ProgressView(value: min(1, max(0, engine.throttle))).tint(Racing.accent)
+                Text("\(Int(engine.throttle * 100))%").font(.caption.bold().monospacedDigit()).foregroundStyle(.white)
             }
             Text("运动状态：\(engine.motionStateText) · 前后加速度 \(String(format: "%+.2f", engine.longitudinalAccelG))g")
                 .font(.footnote).foregroundStyle(engine.effectiveReverse ? .orange : .secondary)
@@ -153,14 +152,6 @@ struct ContentView: View {
                 withAnimation(.default) { overspeedFlash = false }
             }
         }
-    }
-
-    private func statView(title: String, value: String, unit: String) -> some View {
-        VStack(spacing: 2) {
-            Text(value).font(.system(size: 34, weight: .bold, design: .rounded))
-            Text("\(title) \(unit)").font(.footnote).foregroundStyle(.secondary)
-        }
-        .frame(minWidth: 80)
     }
 
     // Claude修：圆形点火按钮
@@ -563,101 +554,34 @@ struct ContentView: View {
         }
     }
 
+    // Claude修：车型保持一排三个，改为胶囊形
     private var vehicleCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("车型").font(.headline)
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                 ForEach(VehicleType.allCases) { v in
                     Button {
                         engine.setVehicle(v)
                     } label: {
-                        VStack(spacing: 4) {
-                            Image(systemName: v.icon)
-                                .font(.system(size: 24))
-                                .frame(width: 44, height: 44)
-                                .background(engine.vehicle == v ? Color.orange.opacity(0.2) : Color.white.opacity(0.08), in: Circle())
-                                .foregroundStyle(engine.vehicle == v ? .orange : .white)
-                            Text(v.rawValue).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.7)
-                            Text(v.subtitle).font(.caption2).foregroundStyle(.secondary)
-                                .multilineTextAlignment(.center)
+                        VStack(spacing: 3) {
+                            Image(systemName: v.icon).font(.system(size: 15))
+                            Text(v.rawValue).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.6)
                         }
+                        .foregroundStyle(engine.vehicle == v ? .black : .white)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
+                        .frame(height: 56)
+                        .padding(.horizontal, 8)
+                        .background(engine.vehicle == v ? Racing.accent : Color.white.opacity(0.09), in: Capsule())
+                        .overlay(Capsule().stroke(Racing.accent.opacity(0.45), lineWidth: 1))
+                        .contentShape(Capsule())
                     }
-                    .buttonStyle(.bordered)
-                    .tint(engine.vehicle == v ? .orange : .white.opacity(0.35))
+                    .buttonStyle(.plain)
                 }
             }
+            Text(engine.vehicle.subtitle).font(.footnote).foregroundStyle(.secondary)
         }
         .padding()
         .racingCard()
-    }
-
-    private var hardwareCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("硬件配合").font(.headline)
-            // 压弯倾斜指示条：中间直立，往哪边倾滑块往哪边跑
-            VStack(spacing: 4) {
-                HStack {
-                    Text("左倾").font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Text("\(engine.leanText) \(Int(abs(engine.leanDegrees).rounded()))°")
-                        .font(.subheadline.bold())
-                        .foregroundStyle(abs(engine.leanDegrees) > 15 ? .orange : .white)
-                    Spacer()
-                    Text("右倾").font(.caption).foregroundStyle(.secondary)
-                }
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.14)).frame(height: 10)
-                        Capsule().fill(Color.orange).frame(width: 22, height: 22)
-                            .offset(x: (geo.size.width - 22) * CGFloat(min(1, max(0, (engine.leanDegrees + 45) / 90))))
-                    }
-                }
-                .frame(height: 22)
-                .animation(.spring(response: 0.3, dampingFraction: 0.8), value: engine.leanDegrees)
-            }
-            HStack(spacing: 12) {
-                hardwareStat(icon: "mountain.2.fill", title: "坡度",
-                             value: String(format: "%+.1f%%", engine.gradePercent),
-                             sub: engine.gradePercent > 2 ? "上坡吃力" : (engine.gradePercent < -3 ? "下坡收油" : "平路"))
-                hardwareStat(icon: "gauge.with.dots.needle.50percent", title: "海拔变化",
-                             value: String(format: "%+.1fm", engine.relativeAltitudeM),
-                             sub: engine.pressureKPa > 0 ? String(format: "%.1f kPa", engine.pressureKPa) : "气压计待命")
-                hardwareStat(icon: "safari.fill", title: "方向",
-                             value: engine.headingText,
-                             sub: engine.headingDegrees >= 0 ? "\(Int(engine.headingDegrees.rounded()))°" : "指南针待命")
-            }
-            Toggle("闪光灯前进闪烁（车速超过 2 码，默认关）", isOn: Binding(
-                get: { engine.torchForwardEnabled },
-                set: { engine.setTorchForwardEnabled($0) }
-            ))
-            .font(.subheadline)
-            Toggle("闪光灯倒车闪烁（可选，默认关）", isOn: Binding(
-                get: { engine.torchReverseEnabled },
-                set: { engine.setTorchReverseEnabled($0) }
-            ))
-            .font(.subheadline)
-            if engine.hardwareStatusText.contains("不可用") || engine.hardwareStatusText.contains("无气压计") {
-                Text(engine.hardwareStatusText).font(.footnote).foregroundStyle(.orange)
-            }
-            Text("陀螺仪测压弯倾斜：倾得越狠声浪越炸、声像往倾斜方向偏。气压计测海拔算坡度：上坡油门自动加深。指南针显示朝向。点火后开始识别，手机竖装支架最准。")
-                .font(.footnote).foregroundStyle(.secondary)
-        }
-        .padding()
-        .racingCard()
-    }
-
-    private func hardwareStat(icon: String, title: String, value: String, sub: String) -> some View {
-        VStack(spacing: 3) {
-            Image(systemName: icon).font(.title3).foregroundStyle(.orange)
-            Text(value).font(.headline.monospacedDigit())
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(sub).font(.caption2).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
-        .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
     }
 
     private var overspeedCard: some View {
@@ -704,7 +628,7 @@ struct ContentView: View {
                             in: RoundedRectangle(cornerRadius: 16))
                 .scaleEffect(engine.isHoldingThrottle ? 0.97 : 1)
                 .animation(.easeOut(duration: 0.12), value: engine.isHoldingThrottle)
-                .gesture(
+                .highPriorityGesture(   // Claude修：抢在页面滚动手势之前响应
                     DragGesture(minimumDistance: 0)
                         .onChanged { _ in
                             if !engine.isHoldingThrottle { engine.setThrottleHold(true) }
@@ -757,66 +681,60 @@ struct CollapsibleCard<Content: View>: View {
     }
 }
 
-/// 转速表：弧形刻度 + 指针，红线区红色。
-struct RPMGauge: View, Animatable {
-    var rpm: Double
-    let redline: Double
+// Claude修：车机风弧形仪表，发光进度弧 + 刻度 + 大数字
+struct ArcGauge: View, Animatable {
+    var value: Double
+    let maxValue: Double
+    let text: String
+    let unit: String
+    let warnFrom: Double
     var animatableData: Double {
-        get { rpm }
-        set { rpm = newValue }
+        get { value }
+        set { value = newValue }
     }
 
     var body: some View {
-        Canvas { ctx, size in
-            let center = CGPoint(x: size.width / 2, y: size.height * 0.66)   // Claude修：适配缩小后的表盘
-            let radius = min(size.width * 0.46, size.height * 0.60)
-            let startAngle = 150.0   // 度，左下
-            let sweep = 240.0
+        ZStack {
+            Canvas { ctx, size in
+                let cx: Double = Double(size.width) / 2
+                let cy: Double = Double(size.height) * 0.56
+                let center = CGPoint(x: cx, y: cy)
+                let radius: Double = min(Double(size.width) * 0.46, Double(size.height) * 0.52)
+                let ratio = min(1, max(0, value / max(1, maxValue)))
+                let color: Color = ratio >= warnFrom ? .red : .orange
 
-            func point(angleDeg: Double, r: Double) -> CGPoint {
-                let a = angleDeg * .pi / 180
-                return CGPoint(x: center.x + r * cos(a), y: center.y + r * sin(a))
+                func arc(_ from: Double, _ to: Double) -> Path {
+                    var p = Path()
+                    p.addArc(center: center, radius: radius,
+                             startAngle: .degrees(150 + 240 * from), endAngle: .degrees(150 + 240 * to),
+                             clockwise: false)
+                    return p
+                }
+
+                ctx.stroke(arc(0, 1), with: .color(.white.opacity(0.10)), lineWidth: 10)
+                ctx.stroke(arc(warnFrom, 1), with: .color(.red.opacity(0.35)), lineWidth: 10)
+                if ratio > 0.002 {
+                    ctx.stroke(arc(0, ratio), with: .color(color.opacity(0.28)), lineWidth: 18)
+                    ctx.stroke(arc(0, ratio), with: .color(color), lineWidth: 8)
+                }
+                for i in 0...24 {
+                    let a = (150 + 240 * Double(i) / 24) * .pi / 180
+                    let inner: Double = radius - (i % 3 == 0 ? 18 : 13)
+                    let outer: Double = radius - 9
+                    var tick = Path()
+                    tick.move(to: CGPoint(x: cx + outer * cos(a), y: cy + outer * sin(a)))
+                    tick.addLine(to: CGPoint(x: cx + inner * cos(a), y: cy + inner * sin(a)))
+                    ctx.stroke(tick, with: .color(.white.opacity(i % 3 == 0 ? 0.7 : 0.3)), lineWidth: 1.5)
+                }
             }
-
-            // 背景弧
-            var bg = Path()
-            bg.addArc(center: center, radius: radius,
-                      startAngle: .degrees(startAngle), endAngle: .degrees(startAngle + sweep),
-                      clockwise: false)
-            ctx.stroke(bg, with: .color(.white.opacity(0.14)), lineWidth: 10)
-
-            // 红线弧（6500 起）
-            let gaugeMax = redline * 1.07
-            let redStart = startAngle + sweep * (redline * 0.87 / gaugeMax)
-            var red = Path()
-            red.addArc(center: center, radius: radius,
-                       startAngle: .degrees(redStart), endAngle: .degrees(startAngle + sweep),
-                       clockwise: false)
-            ctx.stroke(red, with: .color(.red.opacity(0.8)), lineWidth: 10)
-
-            // 刻度 0~8 等分（按车型红线缩放，摩托到 14 千转）
-            for i in 0...8 {
-                let ang = startAngle + sweep * Double(i) / 8
-                let p1 = point(angleDeg: ang, r: radius - 8)
-                let p2 = point(angleDeg: ang, r: radius - 15)
-                var tick = Path()
-                tick.move(to: p1); tick.addLine(to: p2)
-                ctx.stroke(tick, with: .color(i >= 7 ? .red : .white.opacity(0.75)), lineWidth: 2)
-                let labelPos = point(angleDeg: ang, r: radius - 26)
-                ctx.draw(Text("\(Int((gaugeMax / 8 * Double(i) / 1000).rounded()))").font(.caption2.bold())
-                    .foregroundColor(i >= 7 ? .red : .white.opacity(0.8)), at: labelPos)
+            VStack(spacing: 0) {
+                Text(text)
+                    .font(.system(size: 38, weight: .heavy, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .minimumScaleFactor(0.6)
+                Text(unit).font(.caption2.bold()).foregroundStyle(.secondary)
             }
-
-            // 指针
-            let ratio = min(1, max(0, rpm / gaugeMax))
-            let needleAngle = startAngle + sweep * ratio
-            var needle = Path()
-            needle.move(to: center)
-            needle.addLine(to: point(angleDeg: needleAngle, r: radius - 14))
-            ctx.stroke(needle, with: .color(.orange), lineWidth: 4)
-            ctx.fill(Path(ellipseIn: CGRect(x: center.x - 8, y: center.y - 8, width: 16, height: 16)),
-                     with: .color(.orange))
-
+            .offset(y: 14)
         }
     }
 }
