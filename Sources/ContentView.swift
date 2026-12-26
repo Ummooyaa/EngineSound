@@ -24,6 +24,7 @@ struct ContentView: View {
     @State private var overspeedFlash = false
     @AppStorage("statsEnabled") private var statsEnabled = true   // Claude修
     @State private var selfTest: Double = 0   // Claude修：仪表自检动画
+    @State private var simAudioExpanded = true   // 「模拟音频」卡片默认展开
 
     /// 界面徽标直接读 IPA 的真实版本（Info.plist），和侧载页显示永远一致，不再写死。
     private var appVersionText: String {
@@ -39,12 +40,14 @@ struct ContentView: View {
                 header
                 gaugeCard
                 controlsCard
-                if engine.mode == .manual { manualCard }
             }
             .tabItem { Label("驾驶", systemImage: "gauge.with.needle") }
 
-            page { vehicleCard }
-                .tabItem { Label("车型", systemImage: "car.fill") }
+            page {
+                simAudioCard
+                OpenSimView(engine: engine)
+            }
+            .tabItem { Label("车型", systemImage: "car.fill") }
 
             page {
                 Toggle("加速计时 / 骑行统计", isOn: $statsEnabled)
@@ -59,9 +62,6 @@ struct ContentView: View {
                 tipsCard
             }
             .tabItem { Label("记录", systemImage: "list.bullet.rectangle") }
-
-            OpenSimView(engine: engine)
-                .tabItem { Label("开源仿真", systemImage: "waveform.path.ecg") }
         }
         .preferredColorScheme(.dark)
         .tint(Racing.accent)
@@ -574,31 +574,58 @@ struct ContentView: View {
         }
     }
 
-    // Claude修：车型保持一排三个，改为胶囊形
-    private var vehicleCard: some View {
+    // 「模拟音频」卡片：5 个车型胶囊（自适应网格，短名一排三个、长名一排两个）+ 手动油门
+    private var simAudioCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("车型").font(.headline)
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                ForEach(VehicleType.allCases) { v in
-                    Button {
-                        engine.setVehicle(v)
-                    } label: {
-                        VStack(spacing: 3) {
-                            Image(systemName: v.icon).font(.system(size: 15))
-                            Text(v.rawValue).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.6)
-                        }
-                        .foregroundStyle(engine.vehicle == v ? .black : .white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 56)
-                        .padding(.horizontal, 8)
-                        .background(engine.vehicle == v ? Racing.accent : Color.white.opacity(0.09), in: Capsule())
-                        .overlay(Capsule().stroke(Racing.accent.opacity(0.45), lineWidth: 1))
-                        .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
+            Button {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { simAudioExpanded.toggle() }
+            } label: {
+                HStack {
+                    Image(systemName: "waveform").foregroundStyle(Racing.accent)
+                    Text("模拟音频").font(.headline).foregroundStyle(.white)
+                    Spacer()
+                    Image(systemName: simAudioExpanded ? "chevron.up" : "chevron.down")
+                        .foregroundStyle(.white.opacity(0.6))
                 }
             }
-            Text(engine.vehicle.subtitle).font(.footnote).foregroundStyle(.secondary)
+            .buttonStyle(.plain)
+            if simAudioExpanded {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 10)], spacing: 10) {
+                    ForEach(VehicleType.allCases) { v in
+                        Button {
+                            engine.setVehicle(v)
+                        } label: {
+                            Text(v.rawValue)
+                                .font(.caption.bold())
+                                .lineLimit(1).minimumScaleFactor(0.65)
+                                .foregroundStyle(engine.vehicle == v ? .black : .white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 44)
+                                .padding(.horizontal, 8)
+                                .background(engine.vehicle == v ? Racing.accent : Color.white.opacity(0.09), in: Capsule())
+                                .overlay(Capsule().stroke(Racing.accent.opacity(0.45), lineWidth: 1))
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                Text(engine.vehicle.subtitle).font(.footnote).foregroundStyle(.secondary)
+                Divider().overlay(Color.white.opacity(0.12))
+                HStack {
+                    Text("手动油门（手动模式用）").font(.subheadline.bold()).foregroundStyle(.white)
+                    Spacer()
+                    Text("\(Int(engine.manualThrottle * 100))%")
+                        .font(.caption.bold().monospacedDigit()).foregroundStyle(Racing.accent)
+                }
+                Slider(value: $engine.manualThrottle, in: 0...1)
+                HStack {
+                    Text("怠速").font(.footnote).foregroundStyle(.secondary)
+                    Spacer()
+                    Text("地板油").font(.footnote).foregroundStyle(.secondary)
+                }
+                Text("在家模拟：切到手动模式后拖滑杆定住油门，记得先点火。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
         }
         .padding()
         .racingCard()
@@ -630,26 +657,10 @@ struct ContentView: View {
         .racingCard()
     }
 
-    private var manualCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("油门").font(.headline)
-            Slider(value: $engine.manualThrottle, in: 0...1)
-            HStack {
-                Text("怠速").font(.footnote).foregroundStyle(.secondary)
-                Spacer()
-                Text("地板油").font(.footnote).foregroundStyle(.secondary)
-            }
-            Text("在家模拟：拖滑杆定住油门，记得先点火。")
-                .font(.footnote).foregroundStyle(.secondary)
-        }
-        .padding()
-        .racingCard()
-    }
-
     private var tipsCard: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("使用提示").font(.headline)
-            Text("• 先点火，再骑行；声浪随时速升降，35 码拉满。\n• 支持后台播放，锁屏也能响；GPS 模式请允许定位。\n• 接蓝牙音响/车载音响低频更震，手机喇叭效果有限。\n• 注意音量，别扰民；骑行时别看手机，安全第一。\n• 倒车先开倒车开关，哔哔声提醒路人。")
+            Text("• 先点火，再骑行；声浪随时速升降，35 码拉到 80%。\n• 支持后台播放，锁屏也能响；GPS 模式请允许定位。\n• 接蓝牙音响/车载音响低频更震，手机喇叭效果有限。\n• 注意音量，别扰民；骑行时别看手机，安全第一。\n• 倒车先开倒车开关，哔哔声提醒路人。")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

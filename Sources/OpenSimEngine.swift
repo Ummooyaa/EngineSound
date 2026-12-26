@@ -40,15 +40,17 @@ enum OpenSimCatalog {
         switch group {
         case .engineSim:
             return PortEngineSimSynth.presets.enumerated().map { i, p in
+                // rotary2 的 cylinders=4 是每 720° 的脉冲数，显示按双转子。
                 OpenSimSpec(id: "es-\(p.id)", group: group, presetIndex: i, name: p.name,
-                            cylinders: p.cylinders, idleRpm: p.idleRpm, redlineRpm: p.redlineRpm,
+                            cylinders: p.id == "rotary2" ? 2 : p.cylinders,
+                            idleRpm: p.idleRpm, redlineRpm: p.redlineRpm,
                             turbo: p.hasTurbo)
             }
         case .firingOrder:
             return PortFiringOrderSynth.presets.enumerated().map { i, p in
                 OpenSimSpec(id: "fo-\(i)", group: group, presetIndex: i, name: p.name,
                             cylinders: p.cylinders, idleRpm: p.idleRpm, redlineRpm: p.redlineRpm,
-                            turbo: false)
+                            turbo: p.turbo)
             }
         case .engineLab:
             return PortEngineLabSynth.presets.enumerated().map { i, p in
@@ -82,30 +84,58 @@ final class OpenSimEngine: ObservableObject {
     private var simEL: PortEngineLabSynth?
     private var simWG: PortWaveguideSynth?
     private var rpmSmooth: Double = 0
+    /// 递增令牌：异步构造（firing-order 首次校准）回来时若已被 stop/换台则丢弃。
+    private var playToken = 0
+    /// firing-order 构造串行队列：首次校准要跑 0.85s×96kHz=81600 步仿真，
+    /// 同步在主线程会冻结 UI；串行也保护其静态增益缓存不被并发写。
+    private static let foBuildQueue = DispatchQueue(label: "opensim.firing-order.build",
+                                                    qos: .userInitiated)
 
     func setGPSSpeed(_ kmh: Double) { gpsKmh = kmh }
 
     func play(_ spec: OpenSimSpec) {
         stop()
+        playToken += 1
+        let token = playToken
         currentSpec = spec
+        rpmSmooth = spec.idleRpm
+        if spec.group == .firingOrder {
+            // 先亮「播放中」，校准完再出声；期间 stop/换台靠 token 作废。
+            playingId = spec.id
+            Self.foBuildQueue.async { [weak self] in
+                let synth = PortFiringOrderSynth(presetIndex: spec.presetIndex)
+                DispatchQueue.main.async {
+                    guard let self, self.playToken == token,
+                          self.currentSpec?.id == spec.id else { return }
+                    self.simFO = synth
+                    self.startAudio(spec)
+                }
+            }
+            return
+        }
         switch spec.group {
         case .engineSim: simES = PortEngineSimSynth(presetIndex: spec.presetIndex)
-        case .firingOrder: simFO = PortFiringOrderSynth(presetIndex: spec.presetIndex)
+        case .firingOrder: break   // 上面已异步处理
         case .engineLab: simEL = PortEngineLabSynth(presetIndex: spec.presetIndex)
         case .waveguide: simWG = PortWaveguideSynth(presetIndex: spec.presetIndex)
         }
-        rpmSmooth = spec.idleRpm
+        startAudio(spec)
+    }
+
+    private func startAudio(_ spec: OpenSimSpec) {
         let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2)!
         let node = AVAudioSourceNode(format: format) { [weak self] _, _, frameCount, audioBufferList -> OSStatus in
             guard let self else { return noErr }
             let abl = UnsafeMutableAudioBufferListPointer(audioBufferList)
             let frames = Int(frameCount)
             let sr = 44100.0
-            let thr = self.followGPS ? min(1, self.gpsKmh / 35.0) : self.throttle
+            let rawThr = self.followGPS ? min(1, self.gpsKmh / 35.0) : self.throttle
+            let thr = rawThr.isFinite ? min(1, max(0, rawThr)) : 0
             let idle = self.currentSpec?.idleRpm ?? 800
             let red = self.currentSpec?.redlineRpm ?? 7000
-            let t = min(1, max(0, thr))
-            let target = idle + (red - idle) * t
+            let t = thr
+            // 35 码 / 手动油门拉满只到红线 80%（全部统一封顶）。
+            let target = idle + (red - idle) * 0.8 * t
             for frame in 0..<frames {
                 self.rpmSmooth += (target - self.rpmSmooth) * (1.0 / (sr * 0.25))
                 var s: Double = 0
@@ -113,7 +143,8 @@ final class OpenSimEngine: ObservableObject {
                 else if self.simFO != nil { s = self.simFO!.render(rpm: self.rpmSmooth, throttle: thr, sampleRate: sr) }
                 else if self.simEL != nil { s = self.simEL!.render(rpm: self.rpmSmooth, throttle: thr, sampleRate: sr) }
                 else if self.simWG != nil { s = self.simWG!.render(rpm: self.rpmSmooth, throttle: thr, sampleRate: sr) * 0.25 }
-                let v = Float(max(-0.95, min(0.95, s)))
+                // NaN 守卫：min/max 遇 NaN 会吐出 0.95 直流，不能直接钳。
+                let v = Float(s.isFinite ? max(-0.95, min(0.95, s)) : 0)
                 for buffer in abl {
                     if let data = buffer.mData {
                         data.assumingMemoryBound(to: Float.self)[frame] = v
@@ -137,6 +168,7 @@ final class OpenSimEngine: ObservableObject {
     }
 
     func stop() {
+        playToken += 1   // 作废未回来的异步构造
         if audioEngine.isRunning { audioEngine.stop() }
         if let node = sourceNode { audioEngine.detach(node); sourceNode = nil }
         simES = nil; simFO = nil; simEL = nil; simWG = nil

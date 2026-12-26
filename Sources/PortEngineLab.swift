@@ -1178,8 +1178,8 @@ public struct PortEngineLabSynth {
         // engines/08_merlin_v12_like.engine.yaml, camshafts v12_aircraft
         // (no flow curves -> fallback Cd 0.62/0.62, EngineTypes defaults),
         // exhausts aircraft_manifold (open stacks, no muffler/midpipe),
-        // fuels avgas_100ll properties approximated by engine defaults
-        // except boost from the supercharger block.
+        // fuels avgas_100ll (43.5 MJ/kg, laminar 0.40, gain 1.45),
+        // boost from the supercharger block.
         PortEngineLabPreset(
             name: "Merlin-like 19.8 V12 Scaled", cylinderCount: 12,
             firingOrder: [1, 8, 5, 10, 3, 7, 6, 11, 2, 9, 4, 12],
@@ -1208,8 +1208,8 @@ public struct PortEngineLabSynth {
             mufflerRestriction: 0.02, outletDiameterMm: 140,
             exhaustPaths: [[1, 3, 5, 7, 9, 11], [2, 4, 6, 8, 10, 12]],
             observerDistanceM: 24.0,
-            chamberTurbulenceRatio: 1.0, fuelLaminarMps: 0.38,
-            fuelTurbulenceGain: 1.55, fuelLowerHeatingValueJPerKg: 43_000_000),
+            chamberTurbulenceRatio: 1.0, fuelLaminarMps: 0.40,
+            fuelTurbulenceGain: 1.45, fuelLowerHeatingValueJPerKg: 43_500_000),
     ]
 
     public let preset: PortEngineLabPreset

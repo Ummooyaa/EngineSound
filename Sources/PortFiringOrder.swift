@@ -55,12 +55,17 @@ public struct PortFiringOrderSynth {
         public let litres: Double
         public let idleRpm: Double
         public let redlineRpm: Double
+        /// Turbocharged or Roots-supercharged (spec.blown != .none).
+        public let turbo: Bool
     }
 
     /// All engines from the original makeEngines() table, in source order.
+    /// Rotary cylinder count is rotor count (spec.cyl holds 3 faces/rotor).
     public static let presets: [Preset] = foSpecs.map {
-        Preset(name: $0.name, blurb: $0.blurb, cylinders: $0.cyl.count,
-               litres: $0.litres, idleRpm: $0.idle, redlineRpm: $0.redline)
+        Preset(name: $0.name, blurb: $0.blurb,
+               cylinders: $0.kind == .rotary ? $0.cyl.count / 3 : $0.cyl.count,
+               litres: $0.litres, idleRpm: $0.idle, redlineRpm: $0.redline,
+               turbo: $0.blown != .none)
     }
 
     public let presetIndex: Int
