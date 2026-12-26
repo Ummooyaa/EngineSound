@@ -285,6 +285,18 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     /// 当前目标怠速：冷启动时明显高于热车怠速，随暖机回落。
     var effectiveIdleRPM: Double { vehicle.idleRPM * (1 + 0.55 * coldFactor) }
 
+    /// 2.3.0 双滑块映射（原车型）：速度上限决定油门比例，红线百分比按比例缩放
+    /// 各车型原有拉升范围（revRange）。默认 35 码/80% 时与旧版完全一致；
+    /// V12 第一版只拉怠速→10% 的性格保留，红线滑块调的是这个范围的倍数
+    /// （80% 为基准，100% 时 V12 拉到 12.5%、柴油/警笛封顶真红线）。
+    /// 移植仿真那边是精确的「拉到红线百分比」，见 OpenSimEngine。
+    var effectiveRevRange: Double {
+        min(1.0, vehicle.revRange * SoundSettings.shared.redlineFraction / 0.8)
+    }
+    func effectiveRedlineRPM(idle: Double) -> Double {
+        idle + (vehicle.redlineRPM - idle) * effectiveRevRange
+    }
+
     /// 时速映射按 0~35 拉满（35 码拉满红线）
     private let fullSpeedKmh = 35.0
 
@@ -403,6 +415,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var subHalfPhase: Double = 0   // 2.0.1 低八度层（约 18~30Hz，低音炮胸腔震感）
     private var subFreqSmooth: Double = 30
     private var bassGainSmooth: Double = 0
+    private var bassScaleSmooth: Double = 0   // 2.3.0 低音模式倍数平滑，切换不咔哒
+    private var boostSmooth: Double = 1.0     // 2.3.0 加强增益平滑，拖滑块不咔哒
     private var rumbleState1: Double = 0
     private var rumbleState2: Double = 0
     private var dcPrevIn: Double = 0
@@ -1112,8 +1126,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             let mag: Double = max(0, abs(g) - 0.04)
             let signed: Double = g >= 0 ? mag : -mag
             let leadKmh: Double = max(-7, min(7, signed * 9.81 * 3.6 * 0.3))
-            let span: Double = (vehicle.redlineRPM - effectiveIdleRPM) * vehicle.revRange
-            lead = leadKmh / fullSpeedKmh * span
+            let span: Double = (vehicle.redlineRPM - effectiveIdleRPM) * effectiveRevRange
+            lead = leadKmh / SoundSettings.shared.speedCap * span
             throttleLead = max(-0.4, min(0.4, signed * 3.0))
         }
         motionLeadRPM = lead
@@ -1149,7 +1163,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             }
         } else {
             // 低速段 GPS 不灵，积分加速度估速（倒车时速度大小同样增长）
-            fusedSpeedKmh = min(fullSpeedKmh, max(0, fusedSpeedKmh + abs(accelKmhPerSec) * dt * (abs(smoothedLongAccelG) > 0.02 ? 1 : 0)))
+            fusedSpeedKmh = min(max(fullSpeedKmh, SoundSettings.shared.speedCap), max(0, fusedSpeedKmh + abs(accelKmhPerSec) * dt * (abs(smoothedLongAccelG) > 0.02 ? 1 : 0)))
             if gpsGood { fusedSpeedKmh += (gpsSpeedKmh - fusedSpeedKmh) * 0.12 }
             if abs(smoothedLongAccelG) < 0.015 { fusedSpeedKmh *= 0.92 }   // 无加速度时衰减防漂移
         }
@@ -1322,10 +1336,10 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         syncRender()
     }
 
-    /// GPS：时速 0~35 直接映射转速，35 码拉满红线。无换挡（可选音效除外）。
+    /// GPS：当前速度/速度上限 = 油门比例，封顶红线百分比（2.3.0 双滑块）。
     private func updateFromGPS() {
         let speed = speedKmh
-        let ratio = min(1, max(0, speed / fullSpeedKmh))
+        let ratio = min(1, max(0, speed / SoundSettings.shared.speedCap))
         // 融合加速度：GPS 加速度与加速度计取更灵敏者（低速靠加速度计）
         let motionAccel = smoothedLongAccelG * 9.81 * 3.6
         // Claude修：原来取两者较大值，减速时旧的 GPS 正加速度会盖住刹车。现在加速度计有明显动作时以它为准。
@@ -1351,13 +1365,13 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         if renderCrackle > 0 { renderCrackle = max(0, renderCrackle - 0.04) }
 
         let idle = effectiveIdleRPM
-        let redline = idle + (vehicle.redlineRPM - idle) * vehicle.revRange   // Claude修：限制拉升范围
+        let redline = effectiveRedlineRPM(idle: idle)
         var targetRPM: Double
         if shiftEffectEnabled && !effectiveReverse {
-            // 可选换挡音效：5 个虚拟挡位区间，区间内转速爬升、跨区间掉转
-            let band = min(4, Int(speed / 7))           // 每 7km/h 一挡，35 码五挡
+            // 可选换挡音效：5 个虚拟挡位区间（按速度上限均分），区间内爬升、跨区间掉转
+            let band = min(4, Int(ratio * 5))
             gear = band + 1
-            let inBand = (speed - Double(band) * 7) / 7
+            let inBand = ratio * 5 - Double(band)
             let base = idle + Double(band) * (redline - idle) * 0.08
             targetRPM = speed < 1 ? idle : base + inBand * (redline - base) * 0.92
         } else {
@@ -1373,7 +1387,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         // 2.1.6：删长按油门，手动油门只认滑块位置
         throttle += (manualThrottle - throttle) * 0.7
         let idle = effectiveIdleRPM
-        let redline = idle + (vehicle.redlineRPM - idle) * vehicle.revRange   // Claude修：限制拉升范围
+        let redline = effectiveRedlineRPM(idle: idle)
         let targetRPM = idle + throttle * (redline - idle)
         if shiftEffectEnabled {
             if rpm > redline * 0.9 && throttle > 0.7 {
@@ -1392,11 +1406,11 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             gear = 1
         }
         if renderCrackle > 0 { renderCrackle = max(0, renderCrackle - 0.04) }
-        // 虚拟车速 0~35 与油门联动
-        speedKmh = throttle * fullSpeedKmh
+        // 虚拟车速 0~速度上限与油门联动（2.3.0 双滑块）
+        speedKmh = throttle * SoundSettings.shared.speedCap
         let rate = targetRPM < rpm ? 0.3 : 0.4
         rpm += (targetRPM - rpm) * rate
-        if vehicle.revRange >= 1 && rpm > redline * 0.97 && throttle > 0.9 {   // Claude修：限范围车型不做红线抖动
+        if effectiveRevRange >= 0.99 && rpm > redline * 0.97 && throttle > 0.9 {   // Claude修：限范围车型不做红线抖动
             rpm = redline * 0.97 + Double.random(in: -redline * 0.02...redline * 0.02)
         }
     }
@@ -1473,6 +1487,12 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         directLP1 = 0; directLP2 = 0; excLP = 0; pulseMeanLP = 0
         pulseEnv = 0; prevPulseEnv = 0; modEnv = 0
         rumbleState1 = 0; rumbleState2 = 0; bassGainSmooth = 0; ampSmooth = 0
+        // 2.3.0 平滑状态对齐当前模式：标准版警笛低音床立即为 1（同旧版），
+        // 加强增益立即到位，不在点火头几十毫秒串台。
+        bassScaleSmooth = SoundSettings.shared.nativeBassScale(
+            quietBed: renderVehicle == .policeSiren || renderVehicle == .fireSiren
+                || renderVehicle == .ambulanceSiren)
+        boostSmooth = SoundSettings.shared.effectiveBoost
         pulseNormSmooth = 0
         deepPhase = 0; deepSmooth = 0; v12Phase = 0; v12NoiseLP = 0; v12StartMix = 0
         bpX1 = 0; bpX2 = 0; bpY1 = 0; bpY2 = 0
@@ -1659,6 +1679,9 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             let makeup: Double = quietBed ? 1 : 1 + 0.5 * tidy
             // V12/柴油机走各自独立 voice 链路，主脉冲链只给警笛当底衬（保留组原取值不变）。
             let engineMix: Double = quietBed ? 1 : 0
+            // 2.3.0 增益目标按缓冲读一次（不在逐采样里反复进单例）。
+            let bedTarget = SoundSettings.shared.nativeBassScale(quietBed: quietBed)
+            let boostTarget = SoundSettings.shared.effectiveBoost
             let deFizz = 0.60
             let mufflerCap = 2400.0
             if self.cachedVehicle != veh {   // Claude修（接触噪声）：换车型时才生成数组
@@ -1922,7 +1945,11 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 if engineSoundOn {
                     var bed: Double = subOsc * exhaustPulse + infraOsc * (0.85 + 0.3 * mod) + rumble * 0.28
                     if quietBed { bed *= 0.55 }   // Claude修：深低音砸需要安静蓄势   // Claude修：趣味模式引擎底衬调小，别盖住主音效
-                    sample += bed * self.bassGainSmooth * engineGain
+                    // 2.3.0 低音模式：标准/加强版保持旧听感（警笛底衬有低音床、
+                    // V12/柴油旧版被 engineMix 乘没了）；可调低音版按滑块倍数
+                    // 真正叠上（关=0），用 fade 包络不用 engineGain。
+                    self.bassScaleSmooth += (bedTarget - self.bassScaleSmooth) * 0.001
+                    sample += bed * self.bassGainSmooth * fade * makeup * self.bassScaleSmooth
                 }
                 // Claude修：V12 第一版 / 柴油机 / 警笛在所有低通之后再混入，不会被闷掉或压得太小。
                 var voice: Double = 0
@@ -2031,6 +2058,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 if ignNow != 0 && isGas && engineSoundOn {
                     ignition = self.ignitionSample(sampleRate: sampleRate) * vol
                 }
+                self.boostSmooth += (boostTarget - self.boostSmooth) * 0.001
                 // 压弯声像偏移：往哪边倾，声音往哪边偏
                 for (idx, buffer) in abl.enumerated() {
                     if let data = buffer.mData {
@@ -2049,7 +2077,9 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                         var mixed: Double = body * hornDuck * alertDuck
                         mixed += hornOut + signalOut   // Claude修：混入新喇叭
                         // Claude修：总输出补约 1.6dB；0.7 以下完全线性，超过才软限幅，避免削波杂音。
-                        let loud: Double = mixed * 1.2
+                        // 2.3.0 音量加强版：总增益乘在这里，后面同一套软限幅防削波；
+                        // 标准/低音版 effectiveBoost=1，与旧版完全一致。
+                        let loud: Double = mixed * 1.2 * self.boostSmooth
                         let mag: Double = abs(loud)
                         let limited: Double = mag <= 0.7 ? mag : 0.7 + 0.27 * tanh((mag - 0.7) / 0.27)
                         ptr[frame] = Float(loud < 0 ? -limited : limited)

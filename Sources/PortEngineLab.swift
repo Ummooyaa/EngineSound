@@ -747,6 +747,18 @@ private struct Duct {
     var cellDiameters: [Double]
     var cellLengths: [Double]
     var localLossPerCell: [Double] // concentrated loss K spread over segment
+    // 2.3.0 零分配 scratch：residual/advance 每采样复用，不再新建数组。
+    // LS3 有 58 格、10 条管，旧版每采样约 160 次数组分配/拷贝，音频回调
+    // 超时被系统丢缓冲 = 实测没声音。数值与旧版逐位相同，只是存储复用。
+    var scratchPrimitives: [PrimitiveState]
+    var scratchReconLeft: [ConservativeState]
+    var scratchReconRight: [ConservativeState]
+    var scratchReconLeftP: [PrimitiveState]
+    var scratchReconRightP: [PrimitiveState]
+    var scratchFaceFluxes: [EulerFlux]
+    var scratchResult: [ConservativeState]
+    var scratchStage: [ConservativeState]
+    var scratchCandidate: [ConservativeState]
 
     init(segments: [(lengthM: Double, diameterM: Double, localLoss: Double)],
          initialState: ConservativeState, targetCellLengthM: Double = 0.18) {
@@ -785,6 +797,15 @@ private struct Duct {
         self.cellDiameters = diameters
         self.cellLengths = lengths
         self.localLossPerCell = losses
+        self.scratchPrimitives = [PrimitiveState](repeating: PrimitiveState(), count: cells.count)
+        self.scratchReconLeft = cells
+        self.scratchReconRight = cells
+        self.scratchReconLeftP = self.scratchPrimitives
+        self.scratchReconRightP = self.scratchPrimitives
+        self.scratchFaceFluxes = [EulerFlux](repeating: EulerFlux(), count: cells.count + 1)
+        self.scratchResult = cells
+        self.scratchStage = cells
+        self.scratchCandidate = cells
     }
 
     var inletArea: Double { faceAreas[0] }
@@ -826,67 +847,64 @@ private struct Duct {
 
     /// computeResidual() with externally supplied boundary fluxes
     /// (ExhaustGasNetwork owns the endpoints in the original too).
-    private func residual(states: [ConservativeState],
-                          leftFlux: EulerFlux,
-                          rightFlux: EulerFlux) -> [ConservativeState]? {
+    /// 结果写进 scratchResult；任一格非法返回 false（调用方减半步长重试）。
+    private mutating func residual(states: [ConservativeState],
+                                   leftFlux: EulerFlux,
+                                   rightFlux: EulerFlux) -> Bool {
         let count = states.count
-        var primitives: [PrimitiveState] = []
-        primitives.reserveCapacity(count)
-        for state in states {
-            guard let p = DuctGas.primitive(state) else { return nil }
-            primitives.append(p)
+        for i in 0..<count {
+            guard let p = DuctGas.primitive(states[i]) else { return false }
+            scratchPrimitives[i] = p
         }
         // MUSCL reconstruction with MC slopes; end cells zero slope.
-        var reconLeft = states
-        var reconRight = states
-        var reconLeftP = primitives
-        var reconRightP = primitives
+        for i in 0..<count {
+            scratchReconLeft[i] = states[i]
+            scratchReconRight[i] = states[i]
+            scratchReconLeftP[i] = scratchPrimitives[i]
+            scratchReconRightP[i] = scratchPrimitives[i]
+        }
         if count > 2 {
             for i in 1..<(count - 1) {
                 let slope = mcSlope(previous: states[i - 1], current: states[i],
                                     next: states[i + 1])
                 let left = states[i] - slope.scaled(0.5)
                 if let p = DuctGas.primitive(left) {
-                    reconLeft[i] = left
-                    reconLeftP[i] = p
+                    scratchReconLeft[i] = left
+                    scratchReconLeftP[i] = p
                 }
                 let right = states[i] + slope.scaled(0.5)
                 if let p = DuctGas.primitive(right) {
-                    reconRight[i] = right
-                    reconRightP[i] = p
+                    scratchReconRight[i] = right
+                    scratchReconRightP[i] = p
                 }
             }
         }
-        var faceFluxes: [EulerFlux] = []
-        faceFluxes.reserveCapacity(count + 1)
-        faceFluxes.append(leftFlux)
+        scratchFaceFluxes[0] = leftFlux
         for face in 1..<count {
-            faceFluxes.append(DuctGas.riemannFlux(
-                left: reconRight[face - 1], lp: reconRightP[face - 1],
-                right: reconLeft[face], rp: reconLeftP[face]))
+            scratchFaceFluxes[face] = DuctGas.riemannFlux(
+                left: scratchReconRight[face - 1], lp: scratchReconRightP[face - 1],
+                right: scratchReconLeft[face], rp: scratchReconLeftP[face])
         }
-        faceFluxes.append(rightFlux)
+        scratchFaceFluxes[count] = rightFlux
 
-        var result: [ConservativeState] = []
-        result.reserveCapacity(count)
         for i in 0..<count {
             let leftArea = faceAreas[i]
             let rightArea = faceAreas[i + 1]
             let inverseVolume = 1.0 / cellVolumes[i]
-            let species = (faceFluxes[i].species * leftArea
-                           - faceFluxes[i + 1].species * rightArea) * inverseVolume
+            let species = (scratchFaceFluxes[i].species * leftArea
+                           - scratchFaceFluxes[i + 1].species * rightArea) * inverseVolume
             var momentum = -inverseVolume
-                * (rightArea * faceFluxes[i + 1].momentum
-                   - leftArea * faceFluxes[i].momentum)
-                + primitives[i].pressure * (rightArea - leftArea) * inverseVolume
-            momentum += frictionSource(index: i, primitive: primitives[i])
+                * (rightArea * scratchFaceFluxes[i + 1].momentum
+                   - leftArea * scratchFaceFluxes[i].momentum)
+                + scratchPrimitives[i].pressure * (rightArea - leftArea) * inverseVolume
+            momentum += frictionSource(index: i, primitive: scratchPrimitives[i])
             let energy = -inverseVolume
-                * (rightArea * faceFluxes[i + 1].energy
-                   - leftArea * faceFluxes[i].energy)
-            result.append(ConservativeState(species: species,
-                                            momentum: momentum, energy: energy))
+                * (rightArea * scratchFaceFluxes[i + 1].energy
+                   - leftArea * scratchFaceFluxes[i].energy)
+            scratchResult[i] = ConservativeState(species: species,
+                                                 momentum: momentum, energy: energy)
         }
-        return result
+        return true
     }
 
     /// FiniteVolumeDuct::advance(): SSP-RK2 (Heun) with rejected-substep
@@ -899,37 +917,51 @@ private struct Duct {
     private mutating func advance(dt: Double, leftFlux: EulerFlux,
                                   rightFlux: EulerFlux, depth: Int) {
         guard dt > 0, depth < 6 else { return }
-        guard let r1 = residual(states: cells, leftFlux: leftFlux,
-                                rightFlux: rightFlux) else {
+        // scratch 在递归重试间复用是安全的：重试返回后外层不再用旧 scratch。
+        // 快照用后立即释放，否则与 cells/scratchStage 共享缓冲，
+        // 递归或写回时触发 COW 整数组拷贝，零分配改造就白做了。
+        var cellsSnapshot: [ConservativeState]? = cells
+        let firstOK = residual(states: cellsSnapshot!, leftFlux: leftFlux,
+                               rightFlux: rightFlux)
+        cellsSnapshot = nil
+        guard firstOK else {
             advance(dt: dt * 0.5, leftFlux: leftFlux, rightFlux: rightFlux,
                     depth: depth + 1)
             advance(dt: dt * 0.5, leftFlux: leftFlux, rightFlux: rightFlux,
                     depth: depth + 1)
             return
         }
-        var stage = cells
-        for i in cells.indices { stage[i] = cells[i] + r1[i].scaled(dt) }
-        guard let r2 = residual(states: stage, leftFlux: leftFlux,
-                                rightFlux: rightFlux) else {
+        for i in cells.indices { scratchStage[i] = cells[i] + scratchResult[i].scaled(dt) }
+        var stageSnapshot: [ConservativeState]? = scratchStage
+        let stageOK = residual(states: stageSnapshot!, leftFlux: leftFlux,
+                               rightFlux: rightFlux)
+        stageSnapshot = nil
+        guard stageOK else {
             advance(dt: dt * 0.5, leftFlux: leftFlux, rightFlux: rightFlux,
                     depth: depth + 1)
             advance(dt: dt * 0.5, leftFlux: leftFlux, rightFlux: rightFlux,
                     depth: depth + 1)
             return
         }
-        var candidate = cells
         for i in cells.indices {
-            let forwardEuler = stage[i] + r2[i].scaled(dt)
-            candidate[i] = cells[i] + (forwardEuler - cells[i]).scaled(0.5)
+            let forwardEuler = scratchStage[i] + scratchResult[i].scaled(dt)
+            scratchCandidate[i] = cells[i] + (forwardEuler - cells[i]).scaled(0.5)
         }
-        for state in candidate where DuctGas.primitive(state) == nil {
+        // 索引循环而非迭代器：迭代器会持有 scratchCandidate 缓冲，
+        // 递归写它时触发 COW 拷贝。数值与旧版逐位相同。
+        var candidateBad = false
+        for i in scratchCandidate.indices where DuctGas.primitive(scratchCandidate[i]) == nil {
+            candidateBad = true
+            break
+        }
+        if candidateBad {
             advance(dt: dt * 0.5, leftFlux: leftFlux, rightFlux: rightFlux,
                     depth: depth + 1)
             advance(dt: dt * 0.5, leftFlux: leftFlux, rightFlux: rightFlux,
                     depth: depth + 1)
             return
         }
-        cells = candidate
+        for i in cells.indices { cells[i] = scratchCandidate[i] }
     }
 }
 
@@ -1230,6 +1262,11 @@ public struct PortEngineLabSynth {
     private var exhaustAdvanceDeg = 0.0
     private var liftMultiplier = 1.0
     private var previousVolumeVelocity = 0.0   // sum of outlet Q, m^3/s
+    // 2.3.0 零分配 scratch 通量数组（每采样复用，数值不变）
+    private var scratchPrimaryInletFlux: [EulerFlux]
+    private var scratchPrimaryOutletFlux: [EulerFlux]
+    private var scratchDownstreamInletFlux: [EulerFlux]
+    private var scratchDownstreamOutletFlux: [EulerFlux]
 
     public init(presetIndex: Int) {
         let index = clampd(Double(presetIndex), 0,
@@ -1296,6 +1333,10 @@ public struct PortEngineLabSynth {
             }
         }
         self.pathOfCylinder = pathOfCylinder
+        self.scratchPrimaryInletFlux = [EulerFlux](repeating: EulerFlux(), count: preset.cylinderCount)
+        self.scratchPrimaryOutletFlux = [EulerFlux](repeating: EulerFlux(), count: preset.cylinderCount)
+        self.scratchDownstreamInletFlux = [EulerFlux](repeating: EulerFlux(), count: downstream.count)
+        self.scratchDownstreamOutletFlux = [EulerFlux](repeating: EulerFlux(), count: downstream.count)
     }
 
     /// Firing phase offset of a cylinder: orderIndex * 720 / count
@@ -1427,8 +1468,9 @@ public struct PortEngineLabSynth {
 
         // --- Cylinders: volume, valves, flame ---
         // Exhaust boundary flux per primary inlet, filled below.
-        var primaryInletFlux = [EulerFlux](repeating: EulerFlux(),
-                                           count: preset.cylinderCount)
+        // 通量 scratch 直接写本体：先拷到局部变量再写会因 COW 每采样
+        // 整数组拷贝一次（4 个数组），零分配就只剩名义。
+        for i in scratchPrimaryInletFlux.indices { scratchPrimaryInletFlux[i] = EulerFlux() }
         let advance = ignitionAdvanceDeg(rpm: speed)
         let meanPistonSpeed = 2.0 * preset.strokeMm * 0.001 * speed / 60.0
 
@@ -1597,7 +1639,7 @@ public struct PortEngineLabSynth {
                                          * max(80.0, cell.temperatureK)))),
                         (cell.gamma * cell.specificR
                          * max(80.0, cell.temperatureK)).squareRoot())
-                    primaryInletFlux[index] = EulerFlux(
+                    scratchPrimaryInletFlux[index] = EulerFlux(
                         species: cell.massFractions * (mdot / primary.inletArea),
                         momentum: firstCell.pressure
                             + mdot * jetVelocity / primary.inletArea,
@@ -1618,7 +1660,7 @@ public struct PortEngineLabSynth {
                         coefficient: 1.0, gamma: ductGamma, specificR: ductR)
                     let enthalpyPerKg = ductGamma / (ductGamma - 1.0)
                         * ductR * firstCell.temperature
-                    primaryInletFlux[index] = EulerFlux(
+                    scratchPrimaryInletFlux[index] = EulerFlux(
                         species: firstCell.massFractions
                             * (-mdot / primary.inletArea),
                         momentum: firstCell.pressure,
@@ -1651,7 +1693,7 @@ public struct PortEngineLabSynth {
                     energy: primary.cells[0].energy)
                 var mirroredP = firstCell
                 mirroredP.velocity = -firstCell.velocity
-                primaryInletFlux[index] = DuctGas.riemannFlux(
+                scratchPrimaryInletFlux[index] = DuctGas.riemannFlux(
                     left: mirrored, lp: mirroredP,
                     right: primary.cells[0], rp: firstCell)
             }
@@ -1661,13 +1703,11 @@ public struct PortEngineLabSynth {
         // Primary outlet flux: Riemann solve against the downstream
         // duct's first cell; downstream inlet receives the summed
         // transfer (conservative merge, junction volume not modelled).
-        var primaryOutletFlux = [EulerFlux](repeating: EulerFlux(),
-                                            count: preset.cylinderCount)
-        var downstreamInletFlux = [EulerFlux](repeating: EulerFlux(),
-                                              count: downstream.count)
+        for i in scratchPrimaryOutletFlux.indices { scratchPrimaryOutletFlux[i] = EulerFlux() }
+        for i in scratchDownstreamInletFlux.indices { scratchDownstreamInletFlux[i] = EulerFlux() }
         for path in downstream.indices {
             if let firstP = downstream[path].firstPrimitive {
-                downstreamInletFlux[path].momentum = firstP.pressure
+                scratchDownstreamInletFlux[path].momentum = firstP.pressure
             }
         }
         for index in 0..<preset.cylinderCount {
@@ -1679,29 +1719,28 @@ public struct PortEngineLabSynth {
             let flux = DuctGas.riemannFlux(
                 left: primary.cells[primary.cells.count - 1], lp: lastP,
                 right: downstream[path].cells[0], rp: downFirstP)
-            primaryOutletFlux[index] = flux
+            scratchPrimaryOutletFlux[index] = flux
             let areaRatio = primary.outletArea / downstream[path].inletArea
-            downstreamInletFlux[path].species = downstreamInletFlux[path].species
+            scratchDownstreamInletFlux[path].species = scratchDownstreamInletFlux[path].species
                 + flux.species * areaRatio
             // Momentum: only the dynamic part (flux - p) transfers
             // through the merge; the pressure force on the area change
             // is borne by the collector walls, so a uniform-pressure
             // state stays in equilibrium instead of summing p*A_i/A.
-            downstreamInletFlux[path].momentum +=
+            scratchDownstreamInletFlux[path].momentum +=
                 (flux.momentum - downFirstP.pressure) * areaRatio
-            downstreamInletFlux[path].energy += flux.energy * areaRatio
+            scratchDownstreamInletFlux[path].energy += flux.energy * areaRatio
         }
 
         // Tailpipe boundary per path + volume velocity for radiation.
         var volumeVelocity = 0.0
-        var downstreamOutletFlux = [EulerFlux](repeating: EulerFlux(),
-                                               count: downstream.count)
+        for i in scratchDownstreamOutletFlux.indices { scratchDownstreamOutletFlux[i] = EulerFlux() }
         for path in downstream.indices {
             let duct = downstream[path]
             guard let lastP = duct.lastPrimitive else { continue }
             let boundary = openEndBoundary(interior: lastP)
             guard let ghostP = DuctGas.primitive(boundary.ghost) else { continue }
-            downstreamOutletFlux[path] = DuctGas.riemannFlux(
+            scratchDownstreamOutletFlux[path] = DuctGas.riemannFlux(
                 left: duct.cells[duct.cells.count - 1], lp: lastP,
                 right: boundary.ghost, rp: ghostP)
             volumeVelocity += boundary.exitVelocity * duct.outletArea
@@ -1710,13 +1749,13 @@ public struct PortEngineLabSynth {
         // Advance all ducts one sample (boundary fluxes fixed: split).
         for index in 0..<preset.cylinderCount {
             primaries[index].advance(dt: dt,
-                                     leftFlux: primaryInletFlux[index],
-                                     rightFlux: primaryOutletFlux[index])
+                                     leftFlux: scratchPrimaryInletFlux[index],
+                                     rightFlux: scratchPrimaryOutletFlux[index])
         }
         for path in downstream.indices {
             downstream[path].advance(dt: dt,
-                                     leftFlux: downstreamInletFlux[path],
-                                     rightFlux: downstreamOutletFlux[path])
+                                     leftFlux: scratchDownstreamInletFlux[path],
+                                     rightFlux: scratchDownstreamOutletFlux[path])
         }
 
         // --- Radiation (ours, not EngineLab's acoustic chain) ---

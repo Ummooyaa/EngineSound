@@ -3,7 +3,8 @@
 //  Engine_Sim → PortEngineSim.swift（16台）
 //  firing-order → PortFiringOrder.swift（27台）
 //  EngineLab → PortEngineLab.swift（5台，核心气体动力学）
-//  engine-sound-generator → PortWaveguide.swift（5个缸数预设）
+//  2.3.0：波导（engine-sound-generator）模拟不像，已移除入口；
+//  PortWaveguide.swift 文件保留但不再引用。
 import AVFoundation
 import Combine
 import Foundation
@@ -23,14 +24,12 @@ enum OpenSimGroup: String, CaseIterable, Identifiable {
     case engineSim = "Engine_Sim · 物理波导（真移植）"
     case firingOrder = "firing-order · 气体模拟（真移植）"
     case engineLab = "EngineLab · 气体动力学（真移植核心）"
-    case waveguide = "engine-sound-generator · 波导（真移植）"
     var id: String { rawValue }
     var note: String {
         switch self {
         case .engineSim: return "原代码逐行翻：点火事件+排气波导+消音器+涡轮，16台"
         case .firingOrder: return "原C++逐行翻：气缸气体模拟+管路压力波，27台"
         case .engineLab: return "原C++核心翻：0D气缸+一维有限体积排气，5台"
-        case .waveguide: return "原波导代码逐行翻：进气/缸体/排气三路（原版只有一套参数，缸数不同）"
         }
     }
 }
@@ -58,12 +57,6 @@ enum OpenSimCatalog {
                             cylinders: p.cylinderCount, idleRpm: p.idleRpm, redlineRpm: p.redlineRpm,
                             turbo: p.boostPressureRatio > 1.01)
             }
-        case .waveguide:
-            return PortWaveguideSynth.presets.enumerated().map { i, p in
-                OpenSimSpec(id: "wg-\(i)", group: group, presetIndex: i, name: p.name,
-                            cylinders: p.cylinderCount, idleRpm: 800, redlineRpm: 7000,
-                            turbo: false)
-            }
         }
     }
 }
@@ -82,7 +75,14 @@ final class OpenSimEngine: ObservableObject {
     private var simES: PortEngineSimSynth?
     private var simFO: PortFiringOrderSynth?
     private var simEL: PortEngineLabSynth?
-    private var simWG: PortWaveguideSynth?
+    // 2.3.0 可调低音版的额外低音层状态（次谐波振荡器 + 增益平滑防咔哒）
+    private var bassPhase: Double = 0
+    private var bassGainSmooth: Double = 0
+    private var boostSmooth: Double = 1.0
+    // LS3 物理半速率状态（见 render 处注释）
+    private var elTick = 0
+    private var elPrev: Double = 0
+    private var elCurr: Double = 0
     private var rpmSmooth: Double = 0
     /// 递增令牌：异步构造（firing-order 首次校准）回来时若已被 stop/换台则丢弃。
     private var playToken = 0
@@ -99,6 +99,10 @@ final class OpenSimEngine: ObservableObject {
         let token = playToken
         currentSpec = spec
         rpmSmooth = spec.idleRpm
+        elTick = 0; elPrev = 0; elCurr = 0
+        // 平滑状态对齐当前模式，避免停播期间切模式后新播头几十毫秒增益串台。
+        bassGainSmooth = 0
+        boostSmooth = SoundSettings.shared.effectiveBoost
         if spec.group == .firingOrder {
             // 先亮「播放中」，校准完再出声；期间 stop/换台靠 token 作废。
             playingId = spec.id
@@ -117,7 +121,6 @@ final class OpenSimEngine: ObservableObject {
         case .engineSim: simES = PortEngineSimSynth(presetIndex: spec.presetIndex)
         case .firingOrder: break   // 上面已异步处理
         case .engineLab: simEL = PortEngineLabSynth(presetIndex: spec.presetIndex)
-        case .waveguide: simWG = PortWaveguideSynth(presetIndex: spec.presetIndex)
         }
         startAudio(spec)
     }
@@ -129,22 +132,64 @@ final class OpenSimEngine: ObservableObject {
             let abl = UnsafeMutableAudioBufferListPointer(audioBufferList)
             let frames = Int(frameCount)
             let sr = 44100.0
-            let rawThr = self.followGPS ? min(1, self.gpsKmh / 35.0) : self.throttle
+            // 2.3.0 双滑块映射：当前速度/速度上限 = 油门比例，封顶红线百分比。
+            // GPS：比例 = 车速/上限；手动：滑杆本身就是比例。默认 35 码/80% 同旧版。
+            let settings = SoundSettings.shared
+            let rawThr = self.followGPS ? min(1, self.gpsKmh / settings.speedCap) : self.throttle
             let thr = rawThr.isFinite ? min(1, max(0, rawThr)) : 0
             let idle = self.currentSpec?.idleRpm ?? 800
             let red = self.currentSpec?.redlineRpm ?? 7000
-            let t = thr
-            // 35 码 / 手动油门拉满只到红线 80%（全部统一封顶）。
-            let target = idle + (red - idle) * 0.8 * t
+            let target = idle + (red - idle) * settings.redlineFraction * thr
+            let bassTarget = settings.portBassLevel
+            let boost = settings.effectiveBoost
+            let cylinders = Double(self.currentSpec?.cylinders ?? 4)
             for frame in 0..<frames {
                 self.rpmSmooth += (target - self.rpmSmooth) * (1.0 / (sr * 0.25))
                 var s: Double = 0
                 if self.simES != nil { s = self.simES!.render(rpm: self.rpmSmooth, throttle: thr, sampleRate: sr) }
                 else if self.simFO != nil { s = self.simFO!.render(rpm: self.rpmSmooth, throttle: thr, sampleRate: sr) }
-                else if self.simEL != nil { s = self.simEL!.render(rpm: self.rpmSmooth, throttle: thr, sampleRate: sr) }
-                else if self.simWG != nil { s = self.simWG!.render(rpm: self.rpmSmooth, throttle: thr, sampleRate: sr) * 0.25 }
+                else if self.simEL != nil {
+                    if self.currentSpec?.presetIndex == 2 {
+                        // LS3 没声音根因：58 格管路（他台 22~32 格）逐采样算
+                        // 超过音频回调预算，系统丢整块缓冲。数值验算 LS3 输出
+                        // 本是 5 台最响（RMS 0.42@3000转），不是参数问题。
+                        // 物理改半速率（每 2 采样算 1 步 dt 加倍，CFL~0.4 仍稳）
+                        // + 线性插值，算力减半；配合 PortEngineLab 零分配改造。
+                        if self.elTick % 2 == 0 {
+                            self.elPrev = self.elCurr
+                            self.elCurr = self.simEL!.render(rpm: self.rpmSmooth,
+                                                             throttle: thr,
+                                                             sampleRate: sr / 2)
+                            // 线性插值：偶采样出中点，奇采样出端点。
+                            s = (self.elPrev + self.elCurr) / 2
+                        } else {
+                            s = self.elCurr
+                        }
+                        self.elTick += 1
+                    } else {
+                        s = self.simEL!.render(rpm: self.rpmSmooth, throttle: thr, sampleRate: sr)
+                    }
+                }
+                // 2.3.0 可调低音版：额外次谐波低音层（标准/加强版 bassTarget=0，原声）。
+                // 基频跟点火频率走并压进 25~90Hz，叠二/三次谐波让小喇叭听得出轮廓。
+                self.bassGainSmooth += (bassTarget - self.bassGainSmooth) * 0.001
+                if self.bassGainSmooth > 0.001 {
+                    let firingHz = self.rpmSmooth / 60.0 * cylinders / 2.0
+                    let subHz = min(90.0, max(25.0, firingHz * 0.5))
+                    self.bassPhase += 2 * Double.pi * subHz / sr
+                    if self.bassPhase > 2 * Double.pi * 1000 {
+                        self.bassPhase.formTruncatingRemainder(dividingBy: 2 * Double.pi)
+                    }
+                    let sub = sin(self.bassPhase) + 0.5 * sin(self.bassPhase * 2)
+                        + 0.25 * sin(self.bassPhase * 3)
+                    s += sub / 1.75 * 0.30 * self.bassGainSmooth * (0.5 + 0.5 * thr)
+                }
+                // 2.3.0 音量加强版：总增益 + tanh 软限幅防削波；boost=1 时与旧版一致。
                 // NaN 守卫：min/max 遇 NaN 会吐出 0.95 直流，不能直接钳。
-                let v = Float(s.isFinite ? max(-0.95, min(0.95, s)) : 0)
+                self.boostSmooth += (boost - self.boostSmooth) * 0.001
+                let boosted = self.boostSmooth > 1.001
+                    ? 0.95 * tanh(s * self.boostSmooth / 0.95) : s
+                let v = Float(boosted.isFinite ? max(-0.95, min(0.95, boosted)) : 0)
                 for buffer in abl {
                     if let data = buffer.mData {
                         data.assumingMemoryBound(to: Float.self)[frame] = v
@@ -171,7 +216,7 @@ final class OpenSimEngine: ObservableObject {
         playToken += 1   // 作废未回来的异步构造
         if audioEngine.isRunning { audioEngine.stop() }
         if let node = sourceNode { audioEngine.detach(node); sourceNode = nil }
-        simES = nil; simFO = nil; simEL = nil; simWG = nil
+        simES = nil; simFO = nil; simEL = nil
         currentSpec = nil
         playingId = nil
     }

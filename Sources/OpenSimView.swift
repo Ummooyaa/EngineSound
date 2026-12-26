@@ -6,6 +6,7 @@ import SwiftUI
 
 struct OpenSimView: View {
     @ObservedObject var engine: EngineManager
+    @ObservedObject private var settings = SoundSettings.shared
     @StateObject private var sim = OpenSimEngine()
     @State private var expandedGroups: Set<String> = []   // 已展开的组（group.rawValue），默认全收起
 
@@ -121,7 +122,7 @@ struct OpenSimView: View {
                     .font(.caption.bold().monospacedDigit()).foregroundStyle(.white)
             }
             HStack {
-                Toggle("跟随 GPS 车速（35 码拉到 80%）", isOn: $sim.followGPS)
+                Toggle("跟随 GPS 车速（\(Int(settings.speedCapKmh)) 码拉到 \(Int(settings.redlinePercent))%）", isOn: $sim.followGPS)
                     .font(.subheadline).foregroundStyle(.white)
                 Spacer()
                 if sim.playingId != nil {
