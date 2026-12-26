@@ -122,7 +122,7 @@ struct OpenSimView: View {
                     .font(.caption.bold().monospacedDigit()).foregroundStyle(.white)
             }
             HStack {
-                Toggle("跟随 GPS 车速（\(Int(settings.speedCapKmh)) 码拉到 \(Int(settings.redlinePercent))%）", isOn: $sim.followGPS)
+                Toggle("跟随 GPS 车速", isOn: $sim.followGPS)
                     .font(.subheadline).foregroundStyle(.white)
                 Spacer()
                 if sim.playingId != nil {

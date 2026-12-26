@@ -44,12 +44,10 @@ struct ContentView: View {
             }
             .tabItem { Label("驾驶", systemImage: "gauge.with.needle") }
 
-            // 2.3.0 车型页内三分页：标准版 / 可调低音版 / 音量加强版。
-            // 三页共用同一套车型卡片与双滑块映射，只是声音模式不同；
-            // 不做成三个 Tab 是因为底部已有驾驶/车型/记录，再加三个会挤进「更多」。
+            // 2.3.1 车型页一页搞定：调音开关关=标准版原声，
+            // 开=调音版（低音+响度滑块同页显示/生效）。
             page {
-                soundModePicker
-                modeControlCard
+                soundModeCard
                 dualSliderCard
                 simAudioCard
                 OpenSimView(engine: engine)
@@ -662,7 +660,7 @@ struct ContentView: View {
                         .font(.caption.bold().monospacedDigit()).foregroundStyle(.white)
                 }
                 HStack {
-                    Toggle("跟随 GPS 车速（\(Int(settings.speedCapKmh)) 码拉到 \(Int(settings.redlinePercent))%）",
+                    Toggle("跟随 GPS 车速",
                            isOn: Binding(
                                get: { engine.mode == .gps },
                                set: { engine.setMode($0 ? .gps : .manual) }
@@ -685,54 +683,24 @@ struct ContentView: View {
         .racingCard()
     }
 
-    // MARK: - 2.3.0 三分页 + 双滑块
+    // MARK: - 调音开关 + 双滑块
 
-    /// 标准版 / 可调低音版 / 音量加强版分页选择（全局声音模式，记住选择）
-    private var soundModePicker: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                ForEach(SoundMode.allCases) { m in
-                    Button {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                            settings.mode = m
-                        }
-                    } label: {
-                        Text(m.rawValue)
-                            .font(.subheadline.bold())
-                            .lineLimit(1).minimumScaleFactor(0.7)
-                            .foregroundStyle(settings.mode == m ? .black : .white)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 52)
-                            .background(settings.mode == m ? Racing.accent : Color.white.opacity(0.09),
-                                        in: RoundedRectangle(cornerRadius: 14))
-                            .overlay(RoundedRectangle(cornerRadius: 14)
-                                .stroke(Racing.accent.opacity(0.45), lineWidth: 1))
-                            .contentShape(RoundedRectangle(cornerRadius: 14))
+    /// 一页一个开关：关=标准版原声，开=调音版（低音+响度同页）。
+    private var soundModeCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Toggle("调音版", isOn: Binding(
+                get: { settings.mode == .tune },
+                set: { on in
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                        settings.mode = on ? .tune : .standard
                     }
-                    .buttonStyle(.plain)
                 }
-            }
+            ))
+            .font(.headline).foregroundStyle(.white)
+            .tint(Racing.accent)
             Text(settings.mode.note).font(.footnote).foregroundStyle(.secondary)
-        }
-        .padding()
-        .racingCard()
-    }
-
-    /// 当前分页的控制卡：标准版无额外控制，低音版开关+强度，加强版响度增益
-    @ViewBuilder
-    private var modeControlCard: some View {
-        switch settings.mode {
-        case .standard:
-            VStack(alignment: .leading, spacing: 6) {
-                Text("标准版").font(.headline).foregroundStyle(.white)
-                Text("移植仿真是原版声音不叠低音；V12 / 柴油 / 警笛保持原样。")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-            .racingCard()
-        case .bass:
-            VStack(alignment: .leading, spacing: 12) {
+            if settings.mode == .tune {
+                Divider().overlay(Color.white.opacity(0.12))
                 Toggle("低音总开关", isOn: $settings.bassEnabled)
                     .font(.headline).foregroundStyle(.white)
                     .tint(Racing.accent)
@@ -745,13 +713,7 @@ struct ContentView: View {
                         .frame(minWidth: 44, alignment: .trailing)
                 }
                 .opacity(settings.bassEnabled ? 1 : 0.4)
-                Text("100% 等于旧拉满；关掉总开关回到标准。调到喇叭不破音为止，设置会记住。")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-            .padding()
-            .racingCard()
-        case .boost:
-            VStack(alignment: .leading, spacing: 12) {
+                Divider().overlay(Color.white.opacity(0.12))
                 HStack {
                     Text("响度加强").font(.caption).foregroundStyle(.secondary)
                     Slider(value: $settings.boostGain, in: 1...3, step: 0.1)
@@ -759,15 +721,15 @@ struct ContentView: View {
                         .font(.caption.bold().monospacedDigit()).foregroundStyle(.white)
                         .frame(minWidth: 44, alignment: .trailing)
                 }
-                Text("音响开满还小就往上拉；带软限幅防削波，拉太高会糊会爆，先把低音和红线调到不破再加强。设置会记住。")
+                Text("低音是额外叠层，关掉回原声，不改原音源。响度带软限幅防削波，拉太高会糊会爆，先把低音和红线调到不破再加强。设置会记住。")
                     .font(.footnote).foregroundStyle(.secondary)
             }
-            .padding()
-            .racingCard()
         }
+        .padding()
+        .racingCard()
     }
 
-    /// 双滑块自定义（带记忆，三页共用）：速度上限 × 红线百分比交叉映射
+    /// 双滑块自定义（带记忆）：速度上限 × 红线百分比交叉映射
     private var dualSliderCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("速度 / 红线自定义").font(.headline).foregroundStyle(.white)
@@ -785,7 +747,7 @@ struct ContentView: View {
                     .font(.caption.bold().monospacedDigit()).foregroundStyle(.white)
                     .frame(minWidth: 52, alignment: .trailing)
             }
-            Text("骑到 \(Int(settings.speedCapKmh)) 码拉到红线 \(Int(settings.redlinePercent))%。例：上限 5 码、红线 100%，5 码就拉满；上限 50 码、红线 20%，50 码也只拉 20%。GPS 和手动油门都走这套，设置会记住。")
+            Text("两个滑块分开选、交叉生效，GPS 和手动油门都走这套，设置会记住。")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .padding()
@@ -821,7 +783,7 @@ struct ContentView: View {
     private var tipsCard: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("使用提示").font(.headline)
-            Text("• 先点火，再骑行；声浪随时速升降，速度上限与红线百分比在车型页双滑块里调（默认 35 码拉到 80%）。\n• 支持后台播放，锁屏也能响；GPS 模式请允许定位。\n• 接蓝牙音响/车载音响低频更震，手机喇叭效果有限。\n• 注意音量，别扰民；骑行时别看手机，安全第一。\n• 倒车先开倒车开关，哔哔声提醒路人。")
+            Text("• 先点火，再骑行；声浪随时速升降，速度上限与红线百分比在车型页双滑块里调。\n• 支持后台播放，锁屏也能响；GPS 模式请允许定位。\n• 接蓝牙音响/车载音响低频更震，手机喇叭效果有限。\n• 注意音量，别扰民；骑行时别看手机，安全第一。\n• 倒车先开倒车开关，哔哔声提醒路人。")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

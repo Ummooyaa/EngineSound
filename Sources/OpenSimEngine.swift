@@ -75,7 +75,7 @@ final class OpenSimEngine: ObservableObject {
     private var simES: PortEngineSimSynth?
     private var simFO: PortFiringOrderSynth?
     private var simEL: PortEngineLabSynth?
-    // 2.3.0 可调低音版的额外低音层状态（次谐波振荡器 + 增益平滑防咔哒）
+    // 2.3.1 调音版的额外低音层状态（次谐波振荡器 + 增益平滑防咔哒）
     private var bassPhase: Double = 0
     private var bassGainSmooth: Double = 0
     private var boostSmooth: Double = 1.0
@@ -170,21 +170,24 @@ final class OpenSimEngine: ObservableObject {
                         s = self.simEL!.render(rpm: self.rpmSmooth, throttle: thr, sampleRate: sr)
                     }
                 }
-                // 2.3.0 可调低音版：额外次谐波低音层（标准/加强版 bassTarget=0，原声）。
-                // 基频跟点火频率走并压进 25~90Hz，叠二/三次谐波让小喇叭听得出轮廓。
+                // 2.3.1 调音版：额外次谐波低音层（标准版 bassTarget=0，原声不动）。
+                // 旧版没感觉：增益仅 0.30、基频压 25~90Hz 手机喇叭放不出、谐波弱。
+                // 只加大叠层：增益 0.55、基频 30~90Hz、二/三次谐波加重到
+                // 0.8/0.5（落在 60~270Hz 喇叭放得出的轮廓区），怠速系数 0.7。
+                // 原音源参数一根毛不改，关掉低音即回原声。
                 self.bassGainSmooth += (bassTarget - self.bassGainSmooth) * 0.001
                 if self.bassGainSmooth > 0.001 {
                     let firingHz = self.rpmSmooth / 60.0 * cylinders / 2.0
-                    let subHz = min(90.0, max(25.0, firingHz * 0.5))
+                    let subHz = min(90.0, max(30.0, firingHz * 0.5))
                     self.bassPhase += 2 * Double.pi * subHz / sr
                     if self.bassPhase > 2 * Double.pi * 1000 {
                         self.bassPhase.formTruncatingRemainder(dividingBy: 2 * Double.pi)
                     }
-                    let sub = sin(self.bassPhase) + 0.5 * sin(self.bassPhase * 2)
-                        + 0.25 * sin(self.bassPhase * 3)
-                    s += sub / 1.75 * 0.30 * self.bassGainSmooth * (0.5 + 0.5 * thr)
+                    let sub = sin(self.bassPhase) + 0.8 * sin(self.bassPhase * 2)
+                        + 0.5 * sin(self.bassPhase * 3)
+                    s += sub / 1.6 * 0.55 * self.bassGainSmooth * (0.7 + 0.3 * thr)
                 }
-                // 2.3.0 音量加强版：总增益 + tanh 软限幅防削波；boost=1 时与旧版一致。
+                // 2.3.1 调音版响度加强：总增益 + tanh 软限幅防削波；boost=1 时与旧版一致。
                 // NaN 守卫：min/max 遇 NaN 会吐出 0.95 直流，不能直接钳。
                 self.boostSmooth += (boost - self.boostSmooth) * 0.001
                 let boosted = self.boostSmooth > 1.001

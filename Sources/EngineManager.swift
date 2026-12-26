@@ -1945,8 +1945,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 if engineSoundOn {
                     var bed: Double = subOsc * exhaustPulse + infraOsc * (0.85 + 0.3 * mod) + rumble * 0.28
                     if quietBed { bed *= 0.55 }   // Claude修：深低音砸需要安静蓄势   // Claude修：趣味模式引擎底衬调小，别盖住主音效
-                    // 2.3.0 低音模式：标准/加强版保持旧听感（警笛底衬有低音床、
-                    // V12/柴油旧版被 engineMix 乘没了）；可调低音版按滑块倍数
+                    // 2.3.1 调音版低音：标准版保持旧听感（警笛底衬有低音床、
+                    // V12/柴油旧版被 engineMix 乘没了）；调音版按滑块倍数×2.2
                     // 真正叠上（关=0），用 fade 包络不用 engineGain。
                     self.bassScaleSmooth += (bedTarget - self.bassScaleSmooth) * 0.001
                     sample += bed * self.bassGainSmooth * fade * makeup * self.bassScaleSmooth
@@ -2077,7 +2077,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                         var mixed: Double = body * hornDuck * alertDuck
                         mixed += hornOut + signalOut   // Claude修：混入新喇叭
                         // Claude修：总输出补约 1.6dB；0.7 以下完全线性，超过才软限幅，避免削波杂音。
-                        // 2.3.0 音量加强版：总增益乘在这里，后面同一套软限幅防削波；
+                        // 2.3.1 调音版响度加强：总增益乘在这里，后面同一套软限幅防削波；
                         // 标准/低音版 effectiveBoost=1，与旧版完全一致。
                         let loud: Double = mixed * 1.2 * self.boostSmooth
                         let mag: Double = abs(loud)
