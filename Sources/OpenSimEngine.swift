@@ -21,9 +21,9 @@ struct OpenSimSpec: Identifiable, Hashable {
 }
 
 enum OpenSimGroup: String, CaseIterable, Identifiable {
-    case engineSim = "Engine_Sim · 物理波导（真移植）"
-    case firingOrder = "firing-order · 气体模拟（真移植）"
-    case engineLab = "EngineLab · 气体动力学（真移植核心）"
+    case engineSim = "Engine_Sim · 物理波导"
+    case firingOrder = "firing-order · 气体模拟"
+    case engineLab = "EngineLab · 气体动力学"
     var id: String { rawValue }
     var note: String {
         switch self {

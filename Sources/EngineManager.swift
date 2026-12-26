@@ -53,9 +53,8 @@ struct RideRecord: Codable, Identifiable, Equatable {
 enum HornStyle: String, CaseIterable, Identifiable {
     case car = "宝马风格"
     case toyota = "丰田滴滴"
-    case ebike = "电瓶车嘀嘀"   // 2.1.6：改成长音，按住一直响（rawValue 不变，保住已保存选择）
     case highSpeed = "高铁风笛"
-    case siren = "警笛喇叭"   // 2.4.1：扫频警笛声，公共道路慎用
+    case siren = "警车汽笛"   // 2.4.2：气喇叭双音厚重（不是扫频警笛），公共道路慎用
     var id: String { rawValue }
 }
 
@@ -373,6 +372,11 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var hornTime: Double = 0                        // Claude修：本次按下已响时长
     private var hornPhases: [Double] = [0, 0, 0, 0]         // Claude修：新喇叭的相位(预分配)
     private var hornNoiseLP: Double = 0                     // Claude修：气喇叭气声
+    // 2.4.2 真车按压手感：按下时刻（主线程）+ 渲染镜像的起音/释音系数与轻点尾巴
+    private var hornPressDate: Date?
+    private var renderHornAttackCoeff: Double = 0.006
+    private var renderHornReleaseCoeff: Double = 0.0018
+    private var hornTailRemaining: Double = 0   // 轻点最短鸣响剩余秒数（渲染线程递减）
     private var dropTime: Double = 0                        // Claude修：深低音砸的节奏状态
     private var dropStep = 0
     private var dropPhase: Double = 0
@@ -507,8 +511,13 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         if let raw = UserDefaults.standard.string(forKey: "hornStyle"), let saved = HornStyle(rawValue: raw) {
             hornStyle = saved
             renderHornStyle = saved
+        } else if UserDefaults.standard.string(forKey: "hornStyle") == "警笛喇叭" {
+            // 2.4.2：旧名「警笛喇叭」改名「警车汽笛」，沿用选择并写回新名
+            hornStyle = .siren
+            renderHornStyle = .siren
+            UserDefaults.standard.set(HornStyle.siren.rawValue, forKey: "hornStyle")
         } else if UserDefaults.standard.string(forKey: "hornStyle") != nil {
-            // 2.1.6：旧保存值是已删的大货车/自行车铃，回退默认宝马并写回，不崩
+            // 旧保存值是已删的大货车/自行车铃/电瓶车嘀嘀，回退默认宝马并写回，不崩
             hornStyle = .car
             renderHornStyle = .car
             UserDefaults.standard.set(HornStyle.car.rawValue, forKey: "hornStyle")
@@ -693,16 +702,34 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         if !on { setTorch(false) }
     }
 
-    /// 喇叭：按住响、松开停。未点火时也能按（辅助音频），像真车喇叭不依赖发动机转速。
+    /// 喇叭：真车按压手感（2.4.2）。轻点=短响（保证最短鸣响、释音干脆），
+    /// 按住=长响；弹起越快（按压时长越短）释音越快，长按松开释音越缓，
+    /// 像真车喇叭触点/气路的回弹。未点火也能按，不依赖发动机转速。
     func setHornPressed(_ pressed: Bool) {
         isHornPressed = pressed
         renderHorn = pressed
         renderVolume = volume
         if pressed {
+            hornPressDate = Date()
+            hornTailRemaining = 0
+            // 按下即快速起音；汽笛是气喇叭，起音稍缓模拟气压建立
+            renderHornAttackCoeff = hornStyle == .siren ? 0.003 : 0.006
             auxAudioStopWork?.cancel()
             startAudio()
             renderRunning = true
         } else {
+            let held = hornPressDate.map { Date().timeIntervalSince($0) } ?? 0.3
+            hornPressDate = nil
+            if held < 0.15 {
+                // 轻点：补足到约 0.15 秒短响，释音干脆
+                hornTailRemaining = 0.15 - held
+                renderHornReleaseCoeff = 0.004
+            } else if held < 0.4 {
+                renderHornReleaseCoeff = 0.0025
+            } else {
+                // 长按松开：释音缓，像气喇叭余气
+                renderHornReleaseCoeff = 0.0012
+            }
             scheduleAuxAudioStopIfNeeded()
         }
     }
@@ -1092,7 +1119,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             self.stopAudio()
         }
         auxAudioStopWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)   // 2.4.2：留够喇叭轻点尾巴与释音
     }
 
     // MARK: - 硬件：气压计 / 指南针 / 震动 / 闪光灯
@@ -1641,30 +1668,18 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     }
 
     // 喇叭合成。在引擎低通之后混入，不经过也不改动引擎/降噪链路。
-    // 2.1.6：删大货车/自行车铃；电瓶车改长音（按住一直响、松开停）。
+    // 2.4.2：删电瓶车嘀嘀；警车汽笛改气喇叭双音（349+440Hz 厚重双音+气声，
+    // 不是扫频警笛）。起音/释音由按压手感的 hornGainSmooth 系数控制。
     private func styledHorn(_ style: HornStyle, sampleRate: Double) -> Double {
         hornTime += 1 / sampleRate
-        if style == .siren {
-            // 2.4.1 警笛喇叭：Wail 扫频 650~1450Hz，周期约 0.9 秒（按住才响，松开靠 hornGainSmooth 淡出）。
-            // 相位按瞬时频率累加，避免扫频时相位跳变咔哒；谐波 1/k 衰减同其他喇叭路子。
-            let f = 1050 + 400 * sin(2 * .pi * hornTime / 0.9)
-            hornPhases[0] += 2 * .pi * f / sampleRate
-            if hornPhases[0] > 2 * .pi { hornPhases[0] -= 2 * .pi }
-            var sum: Double = 0
-            for k in 1...4 {
-                sum += sin(hornPhases[0] * Double(k)) / Double(k)
-            }
-            return tanh(sum * 1.1) * min(1, hornTime / 0.02) * 0.62
-        }
         let tones: (Double, Double, Double)
         let count: Int
         let harmonics: Int
         switch style {
         case .car:       tones = (400, 500, 0); count = 2; harmonics = 5
         case .toyota:    tones = (500, 620, 0); count = 2; harmonics = 4
-        case .ebike:     tones = (880, 1108, 0); count = 2; harmonics = 6
         case .highSpeed: tones = (311, 370, 466); count = 3; harmonics = 5
-        case .siren:     tones = (1050, 0, 0); count = 1; harmonics = 4   // 实际走上面扫频分支，此处仅补齐 switch
+        case .siren:     tones = (349, 440, 0); count = 2; harmonics = 6   // 警车汽笛：气喇叭双音
         }
         var sum: Double = 0
         for v in 0..<count {
@@ -1676,11 +1691,13 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             }
         }
         switch style {
-        case .ebike:       // 2.1.6 长音：按住一直响，松开靠 hornGainSmooth 淡出
-            return tanh(sum * 1.4) * min(1, hornTime / 0.02) * 0.55
+        case .siren:       // 警车汽笛：气压建立稍缓起音 + 一层气声，厚重不尖
+            hornNoiseLP += 0.08 * (fastNoise() - hornNoiseLP)
+            let breath = hornNoiseLP * 0.12 * min(1, hornTime / 0.05)
+            return (tanh(sum * 1.3) * 0.68 + breath) * min(1, hornTime / 0.04)
         case .highSpeed:   // 缓起长鸣
             return tanh(sum * 0.9) * min(1, hornTime / 0.18) * 0.66
-        case .car, .toyota, .siren:   // .siren 实际走上面扫频分支，此处仅补齐 switch
+        case .car, .toyota:
             return tanh(sum * 1.1) * min(1, hornTime / 0.02) * 0.65
         }
     }
@@ -1778,7 +1795,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             let engineSoundOn = rpmNow > 30 || (stopping && self.shutdownGain > 0.0005)
             if !stopping && engineSoundOn && self.shutdownGain == 0 { self.resetEngineFilters() }
 
-            guard self.renderRunning && (engineSoundOn || reverse || overspeed || horn || self.hornGainSmooth > 0.001 || turnSignal != .off) else {   // Claude修：松开喇叭让尾音淡出，避免咔哒
+            guard self.renderRunning && (engineSoundOn || reverse || overspeed || horn || self.hornTailRemaining > 0 || self.hornGainSmooth > 0.001 || turnSignal != .off) else {   // Claude修：松开喇叭让尾音淡出，避免咔哒
                 for buffer in abl {
                     if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) }
                 }
@@ -2131,7 +2148,11 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 }
                 // 喇叭：双音（汽车 400+500Hz）+ 谐波，按住响松开停，
                 // 增益平滑防咔哒；独立音量，未点火也能按。
-                self.hornGainSmooth += ((horn ? 1.0 : 0.0) - self.hornGainSmooth) * 0.0018
+                // 2.4.2 按压手感：轻点尾巴期间继续响；起音/释音系数随按压时长变化
+                if self.hornTailRemaining > 0 { self.hornTailRemaining -= 1 / sampleRate }
+                let hornOn = horn || self.hornTailRemaining > 0
+                let hornCoeff = hornOn ? self.renderHornAttackCoeff : self.renderHornReleaseCoeff
+                self.hornGainSmooth += ((hornOn ? 1.0 : 0.0) - self.hornGainSmooth) * hornCoeff
                 // Claude修：小汽车保持原代码和原链路；其他风格单独合成，最后混入。
                 var hornOut: Double = 0
                 var hornDuck: Double = 1

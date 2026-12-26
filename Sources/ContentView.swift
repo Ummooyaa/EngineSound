@@ -476,7 +476,7 @@ struct ContentView: View {
                         }
                         .onEnded { _ in engine.setHornPressed(false) }
                 )
-                .accessibilityLabel("喇叭，按住响")
+                .accessibilityLabel("喇叭，轻点短响，按住长响")
                 Spacer()
                 Button {
                     engine.calibrateForward()
@@ -717,25 +717,6 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("速度 / 转速自定义").font(.headline).foregroundStyle(.white)
             HStack {
-                Text("速度上限").font(.caption).foregroundStyle(.secondary)
-                Slider(value: $settings.speedCapKmh, in: 1...50, step: 1)
-                Text("\(Int(settings.speedCapKmh)) 码")
-                    .font(.caption.bold().monospacedDigit()).foregroundStyle(.white)
-                    .frame(minWidth: 52, alignment: .trailing)
-            }
-            HStack {
-                Text("转速上限").font(.caption).foregroundStyle(.secondary)
-                Slider(value: $settings.redlinePercent, in: 0...100, step: 5)
-                Text("\(Int(settings.redlinePercent))%")
-                    .font(.caption.bold().monospacedDigit()).foregroundStyle(.white)
-                    .frame(minWidth: 52, alignment: .trailing)
-            }
-            Text("两个滑块分开选、交叉生效：骑到速度上限时，转速拉到转速上限的百分比。GPS 和手动油门都走这套，设置会记住。")
-                .font(.footnote).foregroundStyle(.secondary)
-
-            Divider().overlay(Color.white.opacity(0.12))
-
-            HStack {
                 Text("低音强度").font(.subheadline.bold()).foregroundStyle(.white)
                 Spacer()
                 capsuleSwitch(isOn: $settings.bassEnabled)
@@ -787,6 +768,26 @@ struct ContentView: View {
                     .frame(minWidth: 52, alignment: .trailing)
             }
             .opacity(settings.boostEnabled ? 1 : 0.4)
+            Divider().overlay(Color.white.opacity(0.12))
+
+            HStack {
+                Text("速度上限").font(.caption).foregroundStyle(.secondary)
+                Slider(value: $settings.speedCapKmh, in: 1...50, step: 1)
+                Text("\(Int(settings.speedCapKmh)) 码")
+                    .font(.caption.bold().monospacedDigit()).foregroundStyle(.white)
+                    .frame(minWidth: 52, alignment: .trailing)
+            }
+            HStack {
+                Text("转速上限").font(.caption).foregroundStyle(.secondary)
+                Slider(value: $settings.redlinePercent, in: 0...100, step: 5)
+                Text("\(Int(settings.redlinePercent))%")
+                    .font(.caption.bold().monospacedDigit()).foregroundStyle(.white)
+                    .frame(minWidth: 52, alignment: .trailing)
+            }
+            Text("两个滑块分开选、交叉生效：骑到速度上限时，转速拉到转速上限的百分比。GPS 和手动油门都走这套，设置会记住。")
+                .font(.footnote).foregroundStyle(.secondary)
+
+
             Text("低音是额外叠层，关掉回原声，不改原音源。响度最高 +30dB，带软限幅防削波，拉太高会糊会爆，先把低音和转速上限调到不破再加强。设置会记住。")
                 .font(.footnote).foregroundStyle(.secondary)
         }
