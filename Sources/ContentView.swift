@@ -59,6 +59,9 @@ struct ContentView: View {
                 tipsCard
             }
             .tabItem { Label("记录", systemImage: "list.bullet.rectangle") }
+
+            OpenSimView(engine: engine)
+                .tabItem { Label("开源仿真", systemImage: "waveform.path.ecg") }
         }
         .preferredColorScheme(.dark)
         .tint(Racing.accent)
