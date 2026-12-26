@@ -559,6 +559,30 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     // Claude修（接触噪声）：音频线程专用的轻量随机数和预分配缓存，避免实时回调里调系统随机数、反复分配数组导致断音咔嚓。
     private var noiseSeed: UInt64 = 0x9E3779B97F4A7C15
     private var cachedVehicle: VehicleType?
+    // 2.1.9真移植：原车型（除V12/大货柴油/三警笛）走Engine_Sim移植核心
+    private var portSynth: PortEngineSimSynth?
+    private var portVehicle: VehicleType?
+    static func portPresetIndex(for v: VehicleType) -> Int? {
+        switch v {
+        case .v8: return 11        // V8 cross-plane
+        case .v12Deep: return 15   // V12
+        case .subaru: return 4     // Flat-4 unequal headers
+        case .motorcycle: return 0 // V-twin
+        case .turbo4: return 3     // Inline-4
+        case .lamboV10: return 14  // V10
+        case .maseratiV8: return 13 // V8 flat-plane
+        case .ferrariV12: return 15 // V12
+        case .porscheFlat6: return 10 // Flat-6
+        case .hellcat: return 12   // V8 twin-turbo build
+        case .harley: return 0     // V-twin
+        case .kawasaki: return 3   // Inline-4
+        case .ducati: return 0     // V-twin 90
+        case .jet: return 14       // 近似：V10高转啸叫（无喷气机型）
+        case .metro: return 7      // 近似：直六柴油低沉
+        case .f1: return 14        // V10
+        case .v12, .truckDiesel, .policeSiren, .fireSiren, .ambulanceSiren: return nil
+        }
+    }
     private var cachedIntervals: [Double] = []
     private var cachedResonances: [(Double, Double, Double)] = []
     private var coeffL: [(Double, Double, Double)] = Array(repeating: (0, 0, 0), count: 4)
@@ -1909,9 +1933,14 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             }
             // Claude修：原输出峰值只有约 0.2~0.3，余量很大，引擎声整体补约 +3.5dB（后面仍有 tanh 保护）。
             let makeup: Double = (quietBed || veh == .jet) ? 1 : 1 + 0.5 * tidy
-            let engineMix: Double = (veh == .jet || veh == .v12 || veh == .metro || veh == .truckDiesel || veh.hasDeepLayer) ? 0 : 1   // Claude修：喷气走第一版独立链路
+            let portIdx = Self.portPresetIndex(for: veh)
+            let engineMix: Double = (portIdx != nil || veh == .jet || veh == .v12 || veh == .metro || veh == .truckDiesel || veh.hasDeepLayer) ? 0 : 1   // Claude修：喷气走第一版独立链路
             let deFizz = isCylinderNamed ? 1.0 : 0.60
             let mufflerCap = isCylinderNamed ? 7000.0 : 2400.0
+            if let portIdx, self.portVehicle != veh {
+                self.portVehicle = veh
+                self.portSynth = PortEngineSimSynth(presetIndex: portIdx)
+            }
             if self.cachedVehicle != veh {   // Claude修（接触噪声）：换车型时才生成数组
                 self.cachedVehicle = veh
                 self.cachedIntervals = veh.firingIntervals
@@ -2256,17 +2285,20 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 }
                 // Claude修：喷气(第一版)和动物叫声在所有低通之后再混入，不会被闷掉或压得太小。
                 var voice: Double = 0
+                if engineSoundOn, portIdx != nil, self.portSynth != nil {
+                    voice = self.portSynth!.render(rpm: rpmNow, throttle: thr, sampleRate: sampleRate) * vol * fade
+                }
                 if engineSoundOn && veh == .v12 {   // Claude修：原版 V12 走第一版链路
                     voice = self.v12V1Sample(rpm: rpmNow, thr: thr, vol: vol, cranking: self.renderCranking, sampleRate: sampleRate) * fade
                 }
-                if engineSoundOn && (veh == .metro || veh == .truckDiesel) {   // Claude修
+                if engineSoundOn && portIdx == nil && (veh == .metro || veh == .truckDiesel) {   // Claude修
                     voice = self.machineSample(veh: veh, rpm: rpmNow, thr: thr, vol: vol, sampleRate: sampleRate) * fade
                 }
-                if engineSoundOn && veh == .jet {
+                if engineSoundOn && portIdx == nil && veh == .jet {
                     voice = self.jetV1Sample(rpm: rpmNow, idle: idleNow, redline: veh.redlineRPM,
                                              thr: thr, vol: vol, sampleRate: sampleRate) * fade
                 }
-                if engineSoundOn && quietBed {   // Claude修：喇叭不再借用趣味音效，删掉失效判断
+                if engineSoundOn && portIdx == nil && quietBed {   // Claude修：喇叭不再借用趣味音效，删掉失效判断
                     let intensity: Double = min(1, sharpness * 0.85 + thr * 0.35)
                     voice = self.funSample(veh: veh, intensity: intensity, thr: thr, vol: vol, sampleRate: sampleRate) * fade
                 }
@@ -2358,7 +2390,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 // Claude修：汽车/摩托的新声浪（大声、连续、轻度过载），喇叭和转向灯另走。
                 var presence: Double = 0
                 let bodyTrim: Double = 1
-                if engineSoundOn && veh.hasDeepLayer {
+                if engineSoundOn && veh.hasDeepLayer && portIdx == nil {
                     self.presencePhase += 2 * .pi * presenceF0 / sampleRate
                     if self.presencePhase > 4 * .pi { self.presencePhase -= 4 * .pi }
                     var wave: Double = 0
