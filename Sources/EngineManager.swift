@@ -55,6 +55,7 @@ enum HornStyle: String, CaseIterable, Identifiable {
     case toyota = "丰田滴滴"
     case ebike = "电瓶车嘀嘀"   // 2.1.6：改成长音，按住一直响（rawValue 不变，保住已保存选择）
     case highSpeed = "高铁风笛"
+    case siren = "警笛喇叭"   // 2.4.1：扫频警笛声，公共道路慎用
     var id: String { rawValue }
 }
 
@@ -1643,6 +1644,18 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     // 2.1.6：删大货车/自行车铃；电瓶车改长音（按住一直响、松开停）。
     private func styledHorn(_ style: HornStyle, sampleRate: Double) -> Double {
         hornTime += 1 / sampleRate
+        if style == .siren {
+            // 2.4.1 警笛喇叭：Wail 扫频 650~1450Hz，周期约 0.9 秒（按住才响，松开靠 hornGainSmooth 淡出）。
+            // 相位按瞬时频率累加，避免扫频时相位跳变咔哒；谐波 1/k 衰减同其他喇叭路子。
+            let f = 1050 + 400 * sin(2 * .pi * hornTime / 0.9)
+            hornPhases[0] += 2 * .pi * f / sampleRate
+            if hornPhases[0] > 2 * .pi { hornPhases[0] -= 2 * .pi }
+            var sum: Double = 0
+            for k in 1...4 {
+                sum += sin(hornPhases[0] * Double(k)) / Double(k)
+            }
+            return tanh(sum * 1.1) * min(1, hornTime / 0.02) * 0.62
+        }
         let tones: (Double, Double, Double)
         let count: Int
         let harmonics: Int
@@ -1651,6 +1664,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         case .toyota:    tones = (500, 620, 0); count = 2; harmonics = 4
         case .ebike:     tones = (880, 1108, 0); count = 2; harmonics = 6
         case .highSpeed: tones = (311, 370, 466); count = 3; harmonics = 5
+        case .siren:     tones = (1050, 0, 0); count = 1; harmonics = 4   // 实际走上面扫频分支，此处仅补齐 switch
         }
         var sum: Double = 0
         for v in 0..<count {
@@ -1666,7 +1680,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             return tanh(sum * 1.4) * min(1, hornTime / 0.02) * 0.55
         case .highSpeed:   // 缓起长鸣
             return tanh(sum * 0.9) * min(1, hornTime / 0.18) * 0.66
-        case .car, .toyota:
+        case .car, .toyota, .siren:   // .siren 实际走上面扫频分支，此处仅补齐 switch
             return tanh(sum * 1.1) * min(1, hornTime / 0.02) * 0.65
         }
     }
