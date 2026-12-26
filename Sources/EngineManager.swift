@@ -206,6 +206,9 @@ enum VehicleType: String, CaseIterable, Identifiable {
 final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var isRunning = false
     @Published var isStarting = false
+    /// 2.4.3：仿真播放时只静音原声浪，点火/骑行统计保持不变；
+    /// 切回原车型或停仿真立即解除，不用重新点火。
+    @Published var simMuted = false
     @Published var mode: DriveMode = .gps
     @Published var vehicle: VehicleType = .v12
     @Published var shiftEffectEnabled = false   // 换挡音效，默认关（电瓶车无换挡）
@@ -360,6 +363,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var renderThrottle: Double = 0
     private var renderVolume: Double = 0.7
     private var renderRunning = false
+    private var renderSimMuted = false   // 2.4.3 仿真静音镜像（渲染线程读）
     private var renderCrackle: Double = 0    // 回火/泄压强度
     private var renderSpeedKmh: Double = 0
     private var renderVehicle: VehicleType = .v12
@@ -566,12 +570,20 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         setupAudio()
     }
 
+    /// 2.4.3：仿真播放/停止时切换原声浪静音。只动渲染镜像，
+    /// 不碰 isRunning、骑行统计、GPS/手动油门和任何合成参数。
+    func setSimMuted(_ muted: Bool) {
+        simMuted = muted
+        renderSimMuted = muted
+    }
+
     func toggleEngine() {
         if isRunning || isStarting { stopEngine() } else { startEngine() }
     }
 
     func startEngine() {
         guard !isRunning && !isStarting else { return }
+        setSimMuted(false)   // 2.4.3 重新点火不残留仿真静音
         stopDecay = false
         // 冷启动判定：首次启动为冷车；熄火后按停放时长逐渐变冷，
         // 短时间重启保留余温，不会每次都高怠速。
@@ -606,6 +618,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     }
 
     func stopEngine() {
+        setSimMuted(false)   // 2.4.3 熄火解除静音，淡出声正常放完
         // Claude修：记录熄火时刻（重复点击不重置），让 tick 等淡出放完再关音频。
         if !stopDecay { stopBeganAt = Date() }
         finishTrip()
@@ -1576,6 +1589,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         renderThrottle = throttle
         renderVolume = volume
         renderRunning = isRunning || isStarting || stopDecay
+        renderSimMuted = simMuted   // 2.4.3
         renderSpeedKmh = speedKmh
         renderVehicle = vehicle
         renderReverse = effectiveReverse   // 2.1.6：倒车哔声不依赖点火
@@ -1792,7 +1806,11 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             let valve = self.exhaustValveSmooth
             // Claude修：熄火淡出期间即使转速已低于 30 也继续渲染，直到包络归零。
             let stopping = self.renderStopping
-            let engineSoundOn = rpmNow > 30 || (stopping && self.shutdownGain > 0.0005)
+            // 2.4.3：仿真播放时引擎层静音（voice/低音床/警笛/点火声全走
+            // engineSoundOn 门控）；喇叭/倒车/转向/超速是独立混入，不受影响。
+            // shutdownGain 仍按转速保持，解除静音立即出声不用重新淡入。
+            let engineSoundOn = !self.renderSimMuted
+                && (rpmNow > 30 || (stopping && self.shutdownGain > 0.0005))
             if !stopping && engineSoundOn && self.shutdownGain == 0 { self.resetEngineFilters() }
 
             guard self.renderRunning && (engineSoundOn || reverse || overspeed || horn || self.hornTailRemaining > 0 || self.hornGainSmooth > 0.001 || turnSignal != .off) else {   // Claude修：松开喇叭让尾音淡出，避免咔哒

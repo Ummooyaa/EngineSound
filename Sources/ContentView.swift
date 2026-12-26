@@ -21,6 +21,7 @@ extension View {
 
 struct ContentView: View {
     @StateObject private var engine = EngineManager()
+    @StateObject private var sim = OpenSimEngine()   // 2.4.3 提升共享：原车型胶囊要能停仿真
     @ObservedObject private var settings = SoundSettings.shared   // 2.3.0 全局声音参数
     @State private var overspeedFlash = false
     @State private var selfTest: Double = 0   // Claude修：仪表自检动画
@@ -31,6 +32,36 @@ struct ContentView: View {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
         return "\(v) (\(b))"
+    }
+
+    /// 2.4.3 点原车型胶囊：仿真播放中立即停仿真、解除静音恢复原声浪
+    /// （原引擎没运行时顺带启动，不用再点点火）；无仿真时保持原习惯，
+    /// 未点火只选择不自动点火，点火中直接换车型。
+    private func selectOriginal(_ v: VehicleType) {
+        let wasSimPlaying = sim.playingId != nil
+        if wasSimPlaying {
+            sim.stop()
+            engine.setSimMuted(false)
+        }
+        engine.setVehicle(v)
+        if wasSimPlaying && !engine.isRunning && !engine.isStarting {
+            engine.startEngine()
+        }
+    }
+
+    /// 2.4.3 点火/熄火统一入口：两种情况都停仿真、解除静音，
+    /// 熄火后不残留，重新点火直接是原声浪。
+    private func toggleIgnition() {
+        sim.stop()
+        engine.setSimMuted(false)
+        engine.toggleEngine()
+    }
+
+    /// 2.4.3 模拟音频卡「停止」：等同熄火，仿真一并停。
+    private func stopOriginal() {
+        sim.stop()
+        engine.setSimMuted(false)
+        engine.stopEngine()
     }
 
     // Claude修：车机风三页布局（驾驶 / 车型 / 记录），不用一直往下滑
@@ -50,7 +81,7 @@ struct ContentView: View {
                 driveModeCard
                 dualSliderCard
                 simAudioCard
-                OpenSimView(engine: engine)
+                OpenSimView(engine: engine, sim: sim)
             }
             .tabItem { Label("车型", systemImage: "car.fill") }
 
@@ -161,7 +192,7 @@ struct ContentView: View {
     // Claude修：圆形点火按钮
     private var startButton: some View {
         Button {
-            engine.toggleEngine()
+            toggleIgnition()
         } label: {
             VStack(spacing: 4) {
                 Image(systemName: "power").font(.system(size: 30, weight: .bold))
@@ -595,7 +626,7 @@ struct ContentView: View {
             } label: {
                 HStack(spacing: 8) {
                     Text("模拟音频").font(.title3.bold()).foregroundStyle(Racing.accent)
-                    if engine.isRunning {
+                    if engine.isRunning && !engine.simMuted {
                         Circle().fill(Color.green).frame(width: 8, height: 8)
                         Text("播放中").font(.caption.bold()).foregroundStyle(Racing.accent)
                     }
@@ -610,7 +641,7 @@ struct ContentView: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 10)], spacing: 10) {
                     ForEach(VehicleType.allCases) { v in
                         Button {
-                            engine.setVehicle(v)
+                            selectOriginal(v)
                         } label: {
                             Text(v.rawValue)
                                 .font(.caption.bold())
@@ -638,7 +669,7 @@ struct ContentView: View {
                     Text("\(Int(engine.manualThrottle * 100))%")
                         .font(.caption.bold().monospacedDigit()).foregroundStyle(.white)
                     if engine.isRunning {
-                        Button("停止") { engine.stopEngine() }
+                        Button("停止") { stopOriginal() }
                             .font(.subheadline.bold())
                             .padding(.horizontal, 14).padding(.vertical, 6)
                             .background(Racing.accent2, in: Capsule())

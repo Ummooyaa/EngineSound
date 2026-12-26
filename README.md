@@ -2,7 +2,7 @@
 
 # 🏎️ 声浪模拟 EngineSound
 
-![version](https://img.shields.io/badge/version-2.4.2-blue) ![iOS](https://img.shields.io/badge/iOS-17%2B-lightgrey) ![license](https://img.shields.io/badge/license-MIT-green) ![original](https://img.shields.io/badge/原创-非%20Fork-green)
+![version](https://img.shields.io/badge/version-2.4.3-blue) ![iOS](https://img.shields.io/badge/iOS-17%2B-lightgrey) ![license](https://img.shields.io/badge/license-MIT-green) ![original](https://img.shields.io/badge/原创-非%20Fork-green)
 
 **[English](#english) · [中文](#中文)**
 
@@ -64,6 +64,7 @@ XcodeGen 生成工程，Codemagic 打包未签名 IPA。开源仿真三家（Eng
 ### 版本记录
 | 版本 | 内容 |
 |---|---|
+| 2.4.3 | 修复点火后音效切换：点任何仿真/原车型胶囊立即切换不用重新点火，仿真播放只静音原声浪不熄火不清骑行统计，停仿真自动恢复 |
 | 2.4.2 | 警车汽笛改气喇叭双音、删电瓶车喇叭、喇叭真车按压手感（轻点短响/按住长响）、界面去「移植」字样、速度/转速滑块挪到响度加强下面 |
 | 2.0.8 | Claude v5：新增 43Hz 下潜层（多数车型叠加固定 43Hz 低频、限制转速拉升范围防声音拉尖）、新增 V12 下潜版与斯巴鲁水平对置模式；移除马蹄声、火车哐当、坦克履带模式 |
 | 2.0.7 | Claude 修音频：熄火淡出防爆音、川崎四缸收尖、喷气飞机还原第一版涡轮尖啸+喷气呼啸、动物叫声重做、趣味模式底衬调小；新增木鱼与自行车铃模式 |

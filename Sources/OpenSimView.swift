@@ -6,8 +6,8 @@ import SwiftUI
 
 struct OpenSimView: View {
     @ObservedObject var engine: EngineManager
+    @ObservedObject var sim: OpenSimEngine   // 2.4.3 由 ContentView 共享持有
     @ObservedObject private var settings = SoundSettings.shared
-    @StateObject private var sim = OpenSimEngine()
     @State private var expandedGroups: Set<String> = []   // 已展开的组（group.rawValue），默认全收起
 
     var body: some View {
@@ -15,13 +15,14 @@ struct OpenSimView: View {
             ForEach(OpenSimGroup.allCases) { group in
                 groupCard(group)
             }
-            Text("参数来自各开源项目（MIT 许可），在此对比哪家最像。播放仿真时原声浪自动停，反之亦然。")
+            Text("参数来自各开源项目（MIT 许可），在此对比哪家最像。点火后点任何胶囊立即切换，不用重新点火。")
                 .font(.caption).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .onChange(of: engine.isRunning) { _, running in
-            if running { sim.stop() }   // 原声浪点火，仿真停
-        }
+        // 2.4.3：不再监听 isRunning 停仿真（那是切不回原车型的根因）。
+        // 解除静音全走显式路径（点正在播的胶囊/停止按钮/切原车型/
+        // 点火熄火），不用 onChange(playingId) 兜底——仿真互切时
+        // playingId 会瞬间变 nil，兜底可能误解除静音导致双声叠加。
         .onChange(of: engine.speedKmh) { _, kmh in
             sim.setGPSSpeed(kmh)
         }
@@ -101,10 +102,16 @@ struct OpenSimView: View {
         let playing = sim.playingId == spec.id
         return Button {
             if playing {
+                // 2.4.3 点正在播的仿真：停仿真，点火仍开则原声浪立即恢复
                 sim.stop()
+                engine.setSimMuted(false)
             } else {
-                if engine.isRunning { engine.stopEngine() }  // 仿真播放，原声浪停
+                // 2.4.3 只静音原声浪不熄火，点火/骑行统计保持；
+                // 仿真之间切换 play 内部先 stop 旧台，静音保持不闪原声。
+                engine.setSimMuted(true)
                 sim.play(spec)
+                // 同步启动失败时 playingId 为 nil，立即解除静音防原声浪哑掉
+                if sim.playingId == nil { engine.setSimMuted(false) }
             }
         } label: {
             Text(capsuleText(spec))
@@ -132,7 +139,10 @@ struct OpenSimView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 if sim.playingId != nil {
-                    Button("停止") { sim.stop() }
+                    Button("停止") {
+                        sim.stop()
+                        engine.setSimMuted(false)   // 2.4.3 恢复原声浪
+                    }
                         .font(.subheadline.bold())
                         .padding(.horizontal, 14).padding(.vertical, 6)
                         .background(Racing.accent2, in: Capsule())
