@@ -112,7 +112,6 @@ final class BackgroundKeepAlive {
         controller.delegate = proxy
         // 1x1：窗口压到最小。系统可能按最小尺寸放大，
         // 但内容近透明，放大也几乎看不见。
-        controller.preferredContentSize = CGSize(width: 1, height: 1)
         self.controller = controller
         self.proxy = proxy
         return controller
