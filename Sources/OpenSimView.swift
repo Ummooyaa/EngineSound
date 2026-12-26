@@ -48,6 +48,14 @@ struct OpenSimView: View {
         }
     }
 
+    /// 当前选中（可能已停声）的发动机属于哪一家（2.4.4）
+    private var selectedGroup: OpenSimGroup? {
+        guard let id = sim.selectedId else { return nil }
+        return OpenSimGroup.allCases.first { group in
+            OpenSimCatalog.specs(for: group).contains { $0.id == id }
+        }
+    }
+
     private func groupCard(_ group: OpenSimGroup) -> some View {
         let expanded = expandedGroups.contains(group.rawValue)
         let specs = OpenSimCatalog.specs(for: group)
@@ -65,6 +73,8 @@ struct OpenSimView: View {
                     if playingGroup == group {
                         Circle().fill(Color.green).frame(width: 8, height: 8)
                         Text("播放中").font(.caption.bold()).foregroundStyle(Racing.accent)
+                    } else if selectedGroup == group {
+                        Text("已选中").font(.caption.bold()).foregroundStyle(Racing.accent)
                     }
                     Spacer()
                     Image(systemName: expanded ? "chevron.up" : "chevron.down")
@@ -100,29 +110,33 @@ struct OpenSimView: View {
 
     private func specCapsule(_ spec: OpenSimSpec) -> some View {
         let playing = sim.playingId == spec.id
+        let selected = sim.selectedId == spec.id   // 2.4.4 高亮跟选择走
         return Button {
             if playing {
-                // 2.4.3 点正在播的仿真：停仿真，点火仍开则原声浪立即恢复
+                // 2.4.4 点正在播的仿真：只停声不改选择，
+                // 原声浪保持静音（选中还是它），再点火恢复它。
                 sim.stop()
-                engine.setSimMuted(false)
+                engine.setSimMuted(true)
             } else {
-                // 2.4.3 只静音原声浪不熄火，点火/骑行统计保持；
+                // 2.4.4 先记选择并持久化，再立即播放；
+                // 只静音原声浪不熄火，点火/骑行统计保持；
                 // 仿真之间切换 play 内部先 stop 旧台，静音保持不闪原声。
+                // 同步启动失败也不解除静音：选中还是它，下次点火重试，
+                // 不偷偷变回原声浪。
+                sim.select(spec)
                 engine.setSimMuted(true)
                 sim.play(spec)
-                // 同步启动失败时 playingId 为 nil，立即解除静音防原声浪哑掉
-                if sim.playingId == nil { engine.setSimMuted(false) }
             }
         } label: {
             Text(capsuleText(spec))
                 .font(.caption.bold())
                 .lineLimit(2).minimumScaleFactor(0.7)
                 .multilineTextAlignment(.center)
-                .foregroundStyle(playing ? .black : .white)
+                .foregroundStyle(selected ? .black : .white)
                 .frame(maxWidth: .infinity)
                 .frame(height: 48)
                 .padding(.horizontal, 8)
-                .background(playing ? Racing.accent : Color.white.opacity(0.09), in: Capsule())
+                .background(selected ? Racing.accent : Color.white.opacity(0.09), in: Capsule())
                 .overlay(Capsule().stroke(Racing.accent.opacity(0.45), lineWidth: 1))
                 .contentShape(Capsule())
         }
@@ -140,8 +154,9 @@ struct OpenSimView: View {
                 Spacer()
                 if sim.playingId != nil {
                     Button("停止") {
+                        // 2.4.4 只停声不改选择，再点火恢复选中的仿真
                         sim.stop()
-                        engine.setSimMuted(false)   // 2.4.3 恢复原声浪
+                        engine.setSimMuted(true)
                     }
                         .font(.subheadline.bold())
                         .padding(.horizontal, 14).padding(.vertical, 6)

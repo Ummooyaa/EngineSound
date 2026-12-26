@@ -35,6 +35,15 @@ enum OpenSimGroup: String, CaseIterable, Identifiable {
 }
 
 enum OpenSimCatalog {
+    static func spec(id: String) -> OpenSimSpec? {
+        for group in OpenSimGroup.allCases {
+            if let hit = specs(for: group).first(where: { $0.id == id }) {
+                return hit
+            }
+        }
+        return nil
+    }
+
     static func specs(for group: OpenSimGroup) -> [OpenSimSpec] {
         switch group {
         case .engineSim:
@@ -66,6 +75,37 @@ final class OpenSimEngine: ObservableObject {
     @Published var playingId: String?
     @Published var throttle: Double = 0
     @Published var followGPS = false
+    /// 2.4.4 当前选中的仿真（nil = 选中原车型）。选择与播放分开：
+    /// 熄火/停止只停声不改选择，再点火恢复选中的那个；
+    /// 持久化到 UserDefaults，杀 App 重开也记住。
+    @Published private(set) var selectedId: String?
+
+    var selectedSpec: OpenSimSpec? {
+        selectedId.flatMap { OpenSimCatalog.spec(id: $0) }
+    }
+
+    init() {
+        if let saved = UserDefaults.standard.string(forKey: "selectedSimId"),
+           OpenSimCatalog.spec(id: saved) != nil {
+            selectedId = saved
+        } else {
+            selectedId = nil
+            UserDefaults.standard.removeObject(forKey: "selectedSimId")
+        }
+    }
+
+    /// 选中一台仿真并持久化（播放由调用方决定）。
+    func select(_ spec: OpenSimSpec) {
+        selectedId = spec.id
+        UserDefaults.standard.set(spec.id, forKey: "selectedSimId")
+    }
+
+    /// 改选原车型：停仿真、清选择与存档。
+    func clearSelection() {
+        stop()
+        selectedId = nil
+        UserDefaults.standard.removeObject(forKey: "selectedSimId")
+    }
 
     private var audioEngine = AVAudioEngine()
     private var sourceNode: AVAudioSourceNode?
@@ -132,10 +172,13 @@ final class OpenSimEngine: ObservableObject {
             let abl = UnsafeMutableAudioBufferListPointer(audioBufferList)
             let frames = Int(frameCount)
             let sr = 44100.0
-            // 2.3.0 双滑块映射：当前速度/速度上限 = 油门比例，封顶转速上限。
-            // GPS：比例 = 车速/上限；手动：滑杆本身就是比例。默认 35 码/80% 同旧版。
+            // 2.4.4 双滑块映射 + GPS 死区：10 码以内油门 0%（怠速），
+            // (速度-10)/(上限-10) 拉满到转速上限；手动滑杆本身就是比例。
+            // 与原车型共用 SoundSettings.gpsThrottleFraction 同一份映射。
             let settings = SoundSettings.shared
-            let rawThr = self.followGPS ? min(1, self.gpsKmh / settings.speedCap) : self.throttle
+            let rawThr = self.followGPS
+                ? settings.gpsThrottleFraction(speedKmh: self.gpsKmh)
+                : self.throttle
             let thr = rawThr.isFinite ? min(1, max(0, rawThr)) : 0
             let idle = self.currentSpec?.idleRpm ?? 800
             let red = self.currentSpec?.redlineRpm ?? 7000
@@ -215,6 +258,7 @@ final class OpenSimEngine: ObservableObject {
         }
     }
 
+    /// 只停声，不改选择（2.4.4）：熄火/停止后再点火恢复选中的仿真。
     func stop() {
         playToken += 1   // 作废未回来的异步构造
         if audioEngine.isRunning { audioEngine.stop() }

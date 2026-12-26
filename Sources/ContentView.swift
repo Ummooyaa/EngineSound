@@ -34,13 +34,21 @@ struct ContentView: View {
         return "\(v) (\(b))"
     }
 
-    /// 2.4.3 点原车型胶囊：仿真播放中立即停仿真、解除静音恢复原声浪
-    /// （原引擎没运行时顺带启动，不用再点点火）；无仿真时保持原习惯，
+    /// 2.4.4 当前选中音效名（右上角显示）：选仿真显示仿真名，
+    /// 选原车型显示车型名。选择持久化，熄火/切页/重开都不变。
+    private var selectedSoundName: String {
+        sim.selectedSpec?.name ?? engine.vehicle.rawValue
+    }
+
+    /// 2.4.4 点原车型胶囊：改选原车型（清仿真选择与存档），
+    /// 仿真播放中立即停仿真、解除静音恢复原声浪（原引擎没运行时
+    /// 顺带启动，不用再点点火）；无仿真时保持原习惯，
     /// 未点火只选择不自动点火，点火中直接换车型。
     private func selectOriginal(_ v: VehicleType) {
         let wasSimPlaying = sim.playingId != nil
-        if wasSimPlaying {
-            sim.stop()
+        let wasSimSelected = sim.selectedId != nil
+        if wasSimSelected {
+            sim.clearSelection()   // 停仿真 + 清选择
             engine.setSimMuted(false)
         }
         engine.setVehicle(v)
@@ -49,18 +57,31 @@ struct ContentView: View {
         }
     }
 
-    /// 2.4.3 点火/熄火统一入口：两种情况都停仿真、解除静音，
-    /// 熄火后不残留，重新点火直接是原声浪。
+    /// 2.4.4 点火/熄火统一入口，按当前选择恢复：
+    /// 熄火只停声不改选择（选中仿真时保持静音，淡出不闪原声浪）；
+    /// 点火选中仿真就恢复仿真播放（已在播不重启），
+    /// 选中原车型就解除静音播原声浪。
     private func toggleIgnition() {
-        sim.stop()
-        engine.setSimMuted(false)
-        engine.toggleEngine()
+        if engine.isRunning || engine.isStarting {
+            sim.stop()
+            engine.setSimMuted(sim.selectedId != nil)
+            engine.stopEngine()
+        } else if let spec = sim.selectedSpec {
+            engine.setSimMuted(true)
+            engine.startEngine()
+            if sim.playingId != spec.id {
+                sim.play(spec)
+            }
+        } else {
+            engine.setSimMuted(false)
+            engine.startEngine()
+        }
     }
 
-    /// 2.4.3 模拟音频卡「停止」：等同熄火，仿真一并停。
+    /// 2.4.4 模拟音频卡「停止」：等同熄火，只停声不改选择。
     private func stopOriginal() {
         sim.stop()
-        engine.setSimMuted(false)
+        engine.setSimMuted(sim.selectedId != nil)
         engine.stopEngine()
     }
 
@@ -116,8 +137,10 @@ struct ContentView: View {
             Text("声浪模拟").font(.headline).foregroundStyle(.white)
             Text(appVersionText).font(.caption2).foregroundStyle(.secondary)
             Spacer()
-            Circle().fill(engine.isRunning ? Color.green : Color.gray).frame(width: 8, height: 8)
-            Text(engine.vehicle.rawValue).font(.caption.bold()).foregroundStyle(Racing.accent)
+            Circle().fill(engine.isRunning || sim.playingId != nil ? Color.green : Color.gray)
+                .frame(width: 8, height: 8)
+            Text(selectedSoundName).font(.caption.bold()).foregroundStyle(Racing.accent)
+                .lineLimit(1)
         }
     }
 
@@ -640,6 +663,8 @@ struct ContentView: View {
             if simAudioExpanded {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 10)], spacing: 10) {
                     ForEach(VehicleType.allCases) { v in
+                        // 2.4.4 高亮 = 当前选中：选了仿真时原车型不高亮
+                        let selected = sim.selectedId == nil && engine.vehicle == v
                         Button {
                             selectOriginal(v)
                         } label: {
@@ -647,11 +672,11 @@ struct ContentView: View {
                                 .font(.caption.bold())
                                 .lineLimit(2).minimumScaleFactor(0.7)
                                 .multilineTextAlignment(.center)
-                                .foregroundStyle(engine.vehicle == v ? .black : .white)
+                                .foregroundStyle(selected ? .black : .white)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 48)
                                 .padding(.horizontal, 8)
-                                .background(engine.vehicle == v ? Racing.accent : Color.white.opacity(0.09), in: Capsule())
+                                .background(selected ? Racing.accent : Color.white.opacity(0.09), in: Capsule())
                                 .overlay(Capsule().stroke(Racing.accent.opacity(0.45), lineWidth: 1))
                                 .contentShape(Capsule())
                         }

@@ -583,7 +583,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
 
     func startEngine() {
         guard !isRunning && !isStarting else { return }
-        setSimMuted(false)   // 2.4.3 重新点火不残留仿真静音
+        // 2.4.4 不强制解除仿真静音：选中仿真时点火由调用方保持静音
+        // 并恢复仿真播放，选中原车型时调用方先解除静音。
         stopDecay = false
         // 冷启动判定：首次启动为冷车；熄火后按停放时长逐渐变冷，
         // 短时间重启保留余温，不会每次都高怠速。
@@ -618,7 +619,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     }
 
     func stopEngine() {
-        setSimMuted(false)   // 2.4.3 熄火解除静音，淡出声正常放完
+        // 2.4.4 不强制解除仿真静音：选中仿真时熄火保持静音，
+        // 淡出期间不闪原声浪；选中原车型时调用方先解除静音。
         // Claude修：记录熄火时刻（重复点击不重置），让 tick 等淡出放完再关音频。
         if !stopDecay { stopBeganAt = Date() }
         finishTrip()
@@ -1290,7 +1292,9 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private func applyMotionLead() {
         var lead: Double = 0
         var throttleLead: Double = 0
-        if mode == .gps && isRunning && !stopDecay && forwardCalibrated && !effectiveReverse {
+        // 2.4.4 GPS 死区内（≤10 码）不给提前量，怠速就是怠速。
+        if mode == .gps && isRunning && !stopDecay && forwardCalibrated && !effectiveReverse
+            && !SoundSettings.shared.inGPSDeadZone(speedKmh: speedKmh) {
             let g: Double = smoothedLongAccelG
             let mag: Double = max(0, abs(g) - 0.04)
             let signed: Double = g >= 0 ? mag : -mag
@@ -1505,10 +1509,14 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         syncRender()
     }
 
-    /// GPS：当前速度/速度上限 = 油门比例，封顶转速上限（2.3.0 双滑块）。
+    /// GPS：2.4.4 死区映射，10 码以内油门 0% 怠速，
+    /// (速度-10)/(上限-10) = 油门比例，封顶转速上限。
+    /// 只改油门/转速，speedKmh 真实速度不动（统计/计时/超速照旧）。
     private func updateFromGPS() {
         let speed = speedKmh
-        let ratio = min(1, max(0, speed / SoundSettings.shared.speedCap))
+        let settings = SoundSettings.shared
+        let ratio = settings.gpsThrottleFraction(speedKmh: speed)
+        let deadZone = settings.inGPSDeadZone(speedKmh: speed)
         // 融合加速度：GPS 加速度与加速度计取更灵敏者（低速靠加速度计）
         let motionAccel = smoothedLongAccelG * 9.81 * 3.6
         // Claude修：原来取两者较大值，减速时旧的 GPS 正加速度会盖住刹车。现在加速度计有明显动作时以它为准。
@@ -1516,8 +1524,9 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         let fusedAccel = trustMotion ? motionAccel : (speed > 3 ? smoothedAccel : motionAccel)
 
         // 油门感：加速猛更炸 + 速度本身的负荷
+        // 2.4.4 死区内一律 0，加速感/坡度不许把怠速顶起来。
         var targetThrottle: Double
-        if speed < 1 {
+        if deadZone || speed < 1 {
             targetThrottle = 0
         } else if fusedAccel > 0.5 {
             targetThrottle = min(1, 0.4 + fusedAccel / 10 + ratio * 0.3)
@@ -1527,9 +1536,11 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         } else {
             targetThrottle = 0.25 + ratio * 0.45
         }
-        // 气压计坡度负荷：上坡更吃力油门更深，下坡收油
-        if gradePercent > 2 { targetThrottle = min(1, targetThrottle + gradePercent / 60) }
-        else if gradePercent < -3 { targetThrottle = max(0.05, targetThrottle + gradePercent / 80) }
+        // 气压计坡度负荷：上坡更吃力油门更深，下坡收油（死区内不加）
+        if !deadZone {
+            if gradePercent > 2 { targetThrottle = min(1, targetThrottle + gradePercent / 60) }
+            else if gradePercent < -3 { targetThrottle = max(0.05, targetThrottle + gradePercent / 80) }
+        }
         throttle += (targetThrottle - throttle) * (targetThrottle < throttle ? 0.6 : 0.4)
         if renderCrackle > 0 { renderCrackle = max(0, renderCrackle - 0.04) }
 

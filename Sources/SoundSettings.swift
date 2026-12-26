@@ -100,6 +100,24 @@ final class SoundSettings: ObservableObject {
     var redlineFraction: Double { min(1, max(0, redlinePercent / 100)) }
     /// 速度上限（防除零）
     var speedCap: Double { max(1, speedCapKmh) }
+    /// 2.4.4 GPS 死区：10 码以内 = 静止怠速（油门 0%），
+    /// 超过 10 码才拉转速；速度上限处仍拉满 100%。
+    /// 油门比例 = clamp((速度-10)/(上限-10))。上限 ≤10 时
+    /// 死区无意义，退化为旧映射 速度/上限，防除零/负分母。
+    /// 原车型与仿真共用这一份，只改油门映射，不碰真实车速
+    /// （骑行统计/加速计时/超速提醒仍按真实速度）。
+    func gpsThrottleFraction(speedKmh: Double) -> Double {
+        let cap = speedCap
+        guard speedKmh.isFinite else { return 0 }
+        if cap <= 10 {
+            return min(1, max(0, speedKmh / cap))
+        }
+        return min(1, max(0, (speedKmh - 10) / (cap - 10)))
+    }
+    /// 当前是否在 GPS 死区内（上限 >10 且速度 ≤10）
+    func inGPSDeadZone(speedKmh: Double) -> Bool {
+        speedCap > 10 && speedKmh <= 10
+    }
     /// 实际响度倍数：开关开才放大（0~+30dB → 1~31.6x），关=1.0 原声。
     /// 渲染侧带 tanh 软限幅，+30dB 也不会硬削波。
     var effectiveBoost: Double {
