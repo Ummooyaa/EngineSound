@@ -53,10 +53,8 @@ struct RideRecord: Codable, Identifiable, Equatable {
 enum HornStyle: String, CaseIterable, Identifiable {
     case car = "宝马风格"
     case toyota = "丰田滴滴"
-    case ebike = "电瓶车嘀嘀"
-    case truck = "大货车"
+    case ebike = "电瓶车嘀嘀"   // 2.1.6：改成长音，按住一直响（rawValue 不变，保住已保存选择）
     case highSpeed = "高铁风笛"
-    case bikeBell = "自行车铃"
     var id: String { rawValue }
 }
 
@@ -145,16 +143,17 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .maseratiV8: return 850
         case .ferrariV12: return 1000
         case .porscheFlat6: return 800
-        case .hellcat: return 750
-        case .harley: return 950
+        case .hellcat: return 720
+        case .harley: return 900
         case .kawasaki: return 1300
         case .ducati: return 1200
         case .jet: return 1200
-        case .metro, .truckDiesel: return 600
+        case .metro: return 600
+        case .truckDiesel: return 600
         case .policeSiren: return 800
         case .fireSiren: return 800
         case .ambulanceSiren: return 800
-        case .f1: return 4000
+        case .f1: return 3800
         }
     }
     var redlineRPM: Double {
@@ -231,8 +230,9 @@ enum VehicleType: String, CaseIterable, Identifiable {
     var firingIntervals: [Double] {
         switch self {
         case .v8: return [135, 45, 135, 45, 135, 45, 135, 45]        // 十字曲轴 V8，两侧排气不均匀
-        case .subaru: return [225, 135, 180, 180]      // 按听感做的长短间隔，不是真车点火顺序
-        case .v12, .v12Deep: return Array(repeating: 60, count: 12)             // V12 均匀点火，丝滑
+        case .subaru: return [240, 120, 210, 150]      // 2.1.6：长短差拉大，咕噜感更明显（合计720）
+        case .v12: return Array(repeating: 60, count: 12)             // V12 均匀点火，丝滑
+        case .v12Deep: return Array(repeating: 60, count: 12)
         case .motorcycle: return [270, 180, 90, 180]                  // 十字曲轴仿赛（R1 式）
         case .turbo4: return Array(repeating: 180, count: 4)
         case .lamboV10: return [90, 54, 90, 54, 90, 54, 90, 54, 90, 54] // V10 不均匀点火
@@ -244,7 +244,8 @@ enum VehicleType: String, CaseIterable, Identifiable {
         case .kawasaki: return Array(repeating: 180, count: 4)        // 直列四缸均匀尖叫
         case .ducati: return [270, 450]                               // 90° L 双缸
         case .jet: return Array(repeating: 30, count: 24)             // 2.0.6 喷气：无点火脉冲感，密间隔均匀激励成连续涡轮轰鸣
-        case .metro, .truckDiesel: return Array(repeating: 30, count: 24)
+        case .metro: return Array(repeating: 30, count: 24)
+        case .truckDiesel: return Array(repeating: 30, count: 24)
         case .policeSiren: return Array(repeating: 90, count: 8)
         case .fireSiren: return Array(repeating: 90, count: 8)
         case .ambulanceSiren: return Array(repeating: 90, count: 8)
@@ -255,49 +256,53 @@ enum VehicleType: String, CaseIterable, Identifiable {
     /// 转速升高时基频穿过这些共振峰，音色随之变化——这是真车听感的关键。
     var exhaustResonances: [(Double, Double, Double)] {
         switch self {
-        case .v8: return [(48, 6, 1.0), (96, 5, 0.8), (190, 4, 0.5), (380, 3, 0.15)]
-        case .subaru: return [(55, 6, 1.0), (110, 5, 0.8), (220, 4, 0.5), (440, 3, 0.2)]
-        case .v12, .v12Deep: return [(90, 6, 1.0), (180, 5, 0.8), (360, 4, 0.5), (720, 3, 0.15)]
-        case .motorcycle: return [(120, 6, 1.0), (240, 5, 0.8), (480, 4, 0.5), (960, 3, 0.15)]
-        case .turbo4: return [(70, 6, 1.0), (140, 5, 0.8), (280, 4, 0.5), (560, 3, 0.3)]
-        case .lamboV10: return [(100, 6, 1.0), (200, 5, 0.8), (400, 4, 0.5), (800, 3, 0.15)]
-        case .maseratiV8: return [(55, 6, 1.0), (110, 5, 0.8), (220, 4, 0.5), (440, 3, 0.15)]
-        case .ferrariV12: return [(95, 6, 1.0), (190, 5, 0.8), (380, 4, 0.5), (760, 3, 0.15)]
-        case .porscheFlat6: return [(80, 6, 1.0), (160, 5, 0.8), (320, 4, 0.5), (640, 3, 0.3)]
-        case .hellcat: return [(45, 6, 1.0), (90, 5, 0.8), (180, 4, 0.5), (360, 3, 0.15)]
-        case .harley: return [(50, 6, 1.0), (100, 5, 0.8), (200, 4, 0.5), (400, 3, 0.3)]
-        case .kawasaki: return [(130, 6, 1.0), (260, 5, 0.8), (520, 4, 0.5), (1040, 3, 0.3)]
-        case .ducati: return [(65, 6, 1.0), (130, 5, 0.8), (260, 4, 0.5), (520, 3, 0.3)]
-        case .jet: return [(42, 6, 1.0), (84, 5, 0.85), (168, 4, 0.5), (336, 3, 0.15)]  // 低频喷流轰鸣为主，高频峰压低防滋
-        case .metro, .truckDiesel: return [(42, 6, 1.0), (84, 5, 0.85), (168, 4, 0.5), (336, 3, 0.15)]
+        case .v8: return [(42, 7, 1.15), (84, 6, 0.95), (168, 4, 0.5), (340, 3, 0.12)]
+        case .subaru: return [(48, 7, 1.15), (96, 6, 0.9), (192, 4, 0.45), (390, 3, 0.15)]
+        case .v12: return [(90, 6, 1.0), (180, 5, 0.8), (360, 4, 0.5), (720, 3, 0.15)]
+        case .v12Deep: return [(76, 7, 1.2), (152, 6, 0.95), (310, 4, 0.5), (640, 3, 0.12)]
+        case .motorcycle: return [(105, 6, 1.1), (210, 5, 0.85), (430, 4, 0.5), (900, 3, 0.15)]
+        case .turbo4: return [(62, 7, 1.15), (124, 6, 0.9), (250, 4, 0.5), (510, 3, 0.25)]
+        case .lamboV10: return [(92, 6, 1.1), (184, 5, 0.85), (375, 4, 0.5), (760, 3, 0.15)]
+        case .maseratiV8: return [(50, 7, 1.15), (100, 6, 0.9), (205, 4, 0.45), (420, 3, 0.12)]
+        case .ferrariV12: return [(88, 6, 1.1), (176, 5, 0.85), (360, 4, 0.5), (730, 3, 0.15)]
+        case .porscheFlat6: return [(72, 6, 1.1), (144, 5, 0.85), (295, 4, 0.5), (600, 3, 0.25)]
+        case .hellcat: return [(40, 7, 1.25), (80, 6, 1.0), (162, 4, 0.5), (330, 3, 0.12)]
+        case .harley: return [(44, 7, 1.2), (88, 6, 0.95), (180, 4, 0.45), (370, 3, 0.2)]
+        case .kawasaki: return [(118, 6, 1.1), (236, 5, 0.85), (480, 4, 0.5), (980, 3, 0.25)]
+        case .ducati: return [(58, 7, 1.15), (116, 6, 0.9), (238, 4, 0.45), (490, 3, 0.2)]
+        case .jet: return [(38, 7, 1.2), (76, 6, 1.0), (156, 4, 0.5), (320, 3, 0.12)]  // 低频喷流轰鸣为主
+        case .metro: return [(40, 7, 1.2), (80, 6, 1.0), (164, 4, 0.5), (330, 3, 0.12)]
+        case .truckDiesel: return [(42, 6, 1.0), (84, 5, 0.85), (168, 4, 0.5), (336, 3, 0.15)]
         case .policeSiren: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
         case .fireSiren: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
         case .ambulanceSiren: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
-        case .f1: return [(110, 6, 1.0), (220, 5, 0.8), (440, 4, 0.5), (880, 3, 0.15)]
+        case .f1: return [(100, 6, 1.1), (200, 5, 0.85), (410, 4, 0.5), (840, 3, 0.15)]
         }
     }
     /// 消音器低通基频：涡轮车最闷，摩托/超跑最通透
     var mufflerBaseHz: Double {
         switch self {
-        case .v8: return 650
-        case .subaru: return 800
-        case .v12, .v12Deep: return 900
-        case .motorcycle: return 1100
-        case .turbo4: return 700
-        case .lamboV10: return 1000
-        case .maseratiV8: return 700
-        case .ferrariV12: return 950
-        case .porscheFlat6: return 1100
-        case .hellcat: return 620
-        case .harley: return 800
-        case .kawasaki: return 1400   // 2.0.6 川崎收尖：消音器截止降低
-        case .ducati: return 1200
-        case .jet: return 520
-        case .metro, .truckDiesel: return 520
+        case .v8: return 560
+        case .subaru: return 720
+        case .v12: return 900
+        case .v12Deep: return 820
+        case .motorcycle: return 1250
+        case .turbo4: return 620
+        case .lamboV10: return 1150
+        case .maseratiV8: return 760
+        case .ferrariV12: return 1050
+        case .porscheFlat6: return 1200
+        case .hellcat: return 560
+        case .harley: return 700
+        case .kawasaki: return 1350   // 2.0.6 川崎收尖：消音器截止降低
+        case .ducati: return 1100
+        case .jet: return 480
+        case .metro: return 500
+        case .truckDiesel: return 520
         case .policeSiren: return 600
         case .fireSiren: return 600
         case .ambulanceSiren: return 600
-        case .f1: return 1600
+        case .f1: return 1750
         }
     }
     /// 进气噪声强度（油门开度决定，节气门全开时最明显）
@@ -305,18 +310,22 @@ enum VehicleType: String, CaseIterable, Identifiable {
         switch self {
         case .v8, .hellcat: return 0.5
         case .subaru: return 0.6
-        case .v12, .v12Deep, .porscheFlat6: return 0.7
-        case .motorcycle, .ferrariV12: return 0.8
-        case .turbo4, .maseratiV8, .ducati: return 0.6
-        case .lamboV10: return 0.9
-        case .kawasaki: return 0.6   // 2.0.6 川崎收尖：进气噪声降低
+        case .v12: return 0.7
+        case .v12Deep: return 0.75
+        case .porscheFlat6: return 0.8
+        case .motorcycle, .ferrariV12: return 0.9
+        case .turbo4: return 0.75
+        case .maseratiV8, .ducati: return 0.65
+        case .lamboV10: return 1.0
+        case .kawasaki: return 0.7
         case .harley: return 0.4
         case .jet: return 0.9
-        case .metro, .truckDiesel: return 0.9
+        case .metro: return 0.9
+        case .truckDiesel: return 0.9
         case .policeSiren: return 0.2
         case .fireSiren: return 0.2
         case .ambulanceSiren: return 0.2
-        case .f1: return 0.3
+        case .f1: return 0.45
         }
     }
     /// 机械噪声强度（气门/链条/风扇，杜卡迪和保时捷最明显）
@@ -324,17 +333,19 @@ enum VehicleType: String, CaseIterable, Identifiable {
         switch self {
         case .v8, .maseratiV8: return 0.3
         case .subaru: return 0.4
-        case .v12, .v12Deep: return 0.2
+        case .v12: return 0.2
+        case .v12Deep: return 0.2
         case .motorcycle, .harley: return 0.5
         case .turbo4: return 0.3
         case .lamboV10: return 0.25
         case .ferrariV12: return 0.15
-        case .porscheFlat6: return 0.6
+        case .porscheFlat6: return 0.7
         case .hellcat: return 0.35
         case .kawasaki: return 0.45
-        case .ducati: return 0.8
+        case .ducati: return 0.9
         case .jet: return 0.2
-        case .metro, .truckDiesel: return 0.2
+        case .metro: return 0.2
+        case .truckDiesel: return 0.2
         case .policeSiren: return 0.1
         case .fireSiren: return 0.1
         case .ambulanceSiren: return 0.1
@@ -344,40 +355,44 @@ enum VehicleType: String, CaseIterable, Identifiable {
     /// 排气脉冲宽度（毫秒）：大排量低转脉冲宽厚，高转小排量脉冲尖锐
     var pulseTauMs: Double {
         switch self {
-        case .v8: return 4.2
-        case .subaru: return 3.6
-        case .v12, .v12Deep: return 3.2
-        case .motorcycle: return 2.8
-        case .turbo4: return 2.6
-        case .lamboV10: return 3.0
-        case .maseratiV8: return 3.8
-        case .ferrariV12: return 3.0
-        case .porscheFlat6: return 2.4
-        case .hellcat: return 4.4
-        case .harley: return 4.0
+        case .v8: return 4.8
+        case .subaru: return 4.0
+        case .v12: return 3.2
+        case .v12Deep: return 3.4
+        case .motorcycle: return 2.5
+        case .turbo4: return 2.4
+        case .lamboV10: return 2.7
+        case .maseratiV8: return 4.1
+        case .ferrariV12: return 2.8
+        case .porscheFlat6: return 2.2
+        case .hellcat: return 4.9
+        case .harley: return 4.6
         case .kawasaki: return 2.2   // 2.0.6 川崎收尖：脉冲放宽软化陡度
-        case .ducati: return 2.8
-        case .jet: return 6.0
-        case .metro, .truckDiesel: return 6.0
+        case .ducati: return 3.1
+        case .jet: return 6.5
+        case .metro: return 6.0
+        case .truckDiesel: return 6.0
         case .policeSiren: return 4.0
         case .fireSiren: return 4.0
         case .ambulanceSiren: return 4.0
-        case .f1: return 1.4
+        case .f1: return 1.2
         }
     }
     /// 输出增益平衡（脉冲密的车型单脉冲能量小，补回来）
     var outputGain: Double {
         switch self {
         case .kawasaki: return 1.0   // 2.0.6 川崎收尖：峰值增益降低防削波炸音
-        case .v12, .v12Deep, .ferrariV12, .lamboV10: return 1.05
+        case .v12: return 1.05
+        case .v12Deep, .ferrariV12, .lamboV10: return 1.10
         case .motorcycle: return 0.8
         case .harley, .ducati: return 0.8
         case .jet: return 0.9
-        case .metro, .truckDiesel: return 0.9
+        case .metro: return 0.95
+        case .truckDiesel: return 0.9
         case .policeSiren: return 0.30
         case .fireSiren: return 0.30
         case .ambulanceSiren: return 0.30
-        case .f1: return 1.0
+        case .f1: return 1.05
         default: return 1.0
         }
     }
@@ -402,7 +417,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var gear: Int = 1
     @Published var throttle: Double = 0
     @Published var manualThrottle: Double = 0
-    @Published var isHoldingThrottle = false   // 长按油门按钮中
     @Published var overspeedEnabled = false    // 自定义超速提醒，默认关
     @Published var overspeedLimitKmh: Double = 40
     @Published var isOverspeed = false
@@ -499,7 +513,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var startTime: Date?
     private var stopDecay = false
     private var manualGearHold: Double = 0
-    private var throttleHoldDecay = false      // 松开长按后油门回落中
     private var lastThrottle: Double = 0
     private var coldFactor: Double = 0           // 1=完全冷车，0=热车
     private var initialColdFactor: Double = 0
@@ -668,6 +681,11 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         if let raw = UserDefaults.standard.string(forKey: "hornStyle"), let saved = HornStyle(rawValue: raw) {
             hornStyle = saved
             renderHornStyle = saved
+        } else if UserDefaults.standard.string(forKey: "hornStyle") != nil {
+            // 2.1.6：旧保存值是已删的大货车/自行车铃，回退默认宝马并写回，不崩
+            hornStyle = .car
+            renderHornStyle = .car
+            UserDefaults.standard.set(HornStyle.car.rawValue, forKey: "hornStyle")
         }
         hapticsEnabled = false   // Claude修：震动功能按反馈停用（忽略旧的保存值）
         torchReverseEnabled = false   // Claude修：闪烁功能按反馈停用
@@ -744,7 +762,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         stopDecay = true
         renderStopping = true
         isOverspeed = false
-        setThrottleHold(false)
         if accelTimerState == .timing {
             cancelAccelerationRun(reason: "熄火，本次计时作废")
         } else if accelTimerState == .ready {
@@ -787,21 +804,19 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
 
     func setReverseManual(_ on: Bool) {
         reverseManual = on
+        renderReverse = effectiveReverse
+        renderVolume = volume
         if !on { autoReverseDetected = false }
         if on && accelTimerState == .timing {
             cancelAccelerationRun(reason: "倒车，本次计时作废")
         }
-    }
-
-    /// 长按油门：按住油门往上爬，松开自动回落到怠速。
-    func setThrottleHold(_ holding: Bool) {
-        isHoldingThrottle = holding
-        throttleHoldDecay = !holding && manualThrottle > 0
-        // Claude修（延迟）：按下立刻给一脚油并马上更新声音，不等下一个节拍。
-        if holding && mode == .manual && isRunning && !stopDecay {
-            manualThrottle = max(manualThrottle, 0.35)
-            updateFromManual()
-            syncRender()
+        // 2.1.6：没点火也能播倒车哔声，激活方式和转向灯一样（辅助音频）
+        if on {
+            auxAudioStopWork?.cancel()
+            startAudio()
+            renderRunning = true
+        } else {
+            scheduleAuxAudioStopIfNeeded()
         }
     }
 
@@ -1128,7 +1143,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         auxAudioStopWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.isRunning, !self.isStarting,
-                  !self.isHornPressed, self.turnSignal == .off else { return }
+                  !self.isHornPressed, self.turnSignal == .off, !self.reverseManual else { return }
             self.renderRunning = false
             self.stopAudio()
         }
@@ -1455,8 +1470,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 warmthAtStop = 1 - coldFactor
                 lastStopDate = Date()
                 isColdStart = false
-                if isHornPressed || turnSignal != .off {
-                    renderRunning = true   // 喇叭/转向灯辅助音频继续
+                if isHornPressed || turnSignal != .off || reverseManual {
+                    renderRunning = true   // 喇叭/转向灯/倒车辅助音频继续
                 } else {
                     stopAudio()
                 }
@@ -1559,12 +1574,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     }
 
     private func updateFromManual() {
-        if isHoldingThrottle {
-            manualThrottle = min(1, manualThrottle + 0.05 * 2.0)   // 按住约 0.9 秒轰到地板油
-        } else if throttleHoldDecay {
-            manualThrottle = max(0, manualThrottle - 0.05 * 1.6)   // 松开快速回落
-            if manualThrottle <= 0 { throttleHoldDecay = false }
-        }
+        // 2.1.6：删长按油门，手动油门只认滑块位置
         throttle += (manualThrottle - throttle) * 0.7
         let idle = effectiveIdleRPM
         let redline = idle + (vehicle.redlineRPM - idle) * vehicle.revRange   // Claude修：限制拉升范围
@@ -1602,7 +1612,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         renderRunning = isRunning || isStarting || stopDecay
         renderSpeedKmh = speedKmh
         renderVehicle = vehicle
-        renderReverse = effectiveReverse && isRunning
+        renderReverse = effectiveReverse   // 2.1.6：倒车哔声不依赖点火
         renderOverspeed = isOverspeed && isRunning
         renderLean = min(1, max(-1, leanDegrees / 40))   // 40 度压满
         renderGrade = min(1, max(-1, gradePercent / 12))
@@ -1617,7 +1627,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         }
         renderStopping = stopDecay   // Claude修：把熄火状态传给渲染线程做淡出
         renderCranking = isStarting  // Claude修：把打火状态传给渲染线程
-        if isHornPressed || turnSignal != .off { renderRunning = true }
+        if isHornPressed || turnSignal != .off || reverseManual { renderRunning = true }
     }
 
     // Claude修：敲击声用“衰减共振模态”合成：给定频率、衰减时间、音量，像敲一下实物那样自然衰减。
@@ -1665,7 +1675,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         let sharp: Double = min(1, max(0, (rpm - idle) / max(1, redline - idle)))
         jetPhase += 2 * .pi * (rpm / 60 * 0.5) / sampleRate
         if jetPhase > 2 * .pi * 1000 { jetPhase.formTruncatingRemainder(dividingBy: 2 * .pi) }
-        var harm: Double = sin(jetPhase)
+        var harm: Double = sin(jetPhase) + 0.5 * sin(jetPhase * 0.5)   // 2.1.6：低八度沉底
         harm += 0.6 * sin(jetPhase * 2)
         harm += 0.4 * sin(jetPhase * 3)
         harm += 0.25 * sin(jetPhase * 4)
@@ -1674,7 +1684,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         let coeff: Double = 0.04 + 0.25 * thr + 0.15 * sharp
         jetNoiseLP += coeff * (self.fastNoise() - jetNoiseLP)
         // Claude修：呼啸噪声强度。1.0 = 第一版原样；如果嫌沙，只调小这个数。
-        let whooshAmount: Double = 1.0
+        let whooshAmount: Double = 1.1
         let whoosh: Double = jetNoiseLP * (0.5 + 0.9 * thr) * whooshAmount
         jetWhinePhase += 2 * .pi * (700 + 3200 * sharp) / sampleRate
         if jetWhinePhase > 2 * .pi * 1000 { jetWhinePhase.formTruncatingRemainder(dividingBy: 2 * .pi) }
@@ -1710,17 +1720,10 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         return Double(noiseSeed >> 11) * (2.0 / 9007199254740992.0) - 1
     }
 
-    // Claude修：三种新喇叭。在引擎低通之后混入，不经过也不改动引擎/降噪链路。
+    // 喇叭合成。在引擎低通之后混入，不经过也不改动引擎/降噪链路。
+    // 2.1.6：删大货车/自行车铃；电瓶车改长音（按住一直响、松开停）。
     private func styledHorn(_ style: HornStyle, isBike: Bool, sampleRate: Double) -> Double {
         hornTime += 1 / sampleRate
-        if style == .bikeBell {   // Claude修：车铃独立合成，连打 8 下后停顿
-            let c: Double = hornTime.truncatingRemainder(dividingBy: 0.9)
-            let u: Double = c < 0.36 ? c.truncatingRemainder(dividingBy: 0.045) : c - 0.315
-            var bell: Double = sin(2 * .pi * 2050 * u) + 0.8 * sin(2 * .pi * 2068 * u)
-            bell += 0.45 * sin(2 * .pi * 3420 * u)
-            return bell * 0.30 * exp(-u * 9) * min(1, u / 0.001)
-        }
-        // Claude修：每种喇叭给一组音高；新增电瓶车和高铁，大货车重做成三音气喇叭
         let tones: (Double, Double, Double)
         let count: Int
         let harmonics: Int
@@ -1729,7 +1732,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         case .toyota:    tones = (500, 620, 0); count = 2; harmonics = 4
         case .ebike:     tones = (880, 1108, 0); count = 2; harmonics = 6
         case .highSpeed: tones = (311, 370, 466); count = 3; harmonics = 5
-        default:         tones = (185, 233, 277); count = 3; harmonics = 12
         }
         var sum: Double = 0
         for v in 0..<count {
@@ -1741,18 +1743,11 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             }
         }
         switch style {
-        case .ebike:       // 响 0.12 秒停 0.08 秒
-            let c: Double = hornTime.truncatingRemainder(dividingBy: 0.20)
-            let gate: Double = max(0, min(1, min(c / 0.004, (0.12 - c) / 0.004)))
-            return tanh(sum * 1.4) * gate * 0.55
-        case .truck:       // 气阀冲气声 + 簧片撕裂感
-            hornNoiseLP += 0.12 * (fastNoise() - hornNoiseLP)
-            let air: Double = hornNoiseLP * (0.12 + 0.6 * exp(-hornTime * 7))
-            let reed: Double = 0.85 + 0.15 * sin(2 * .pi * 34 * hornTime)
-            return tanh((sum * 1.5 + air) * reed) * min(1, hornTime / 0.05) * 0.72
+        case .ebike:       // 2.1.6 长音：按住一直响，松开靠 hornGainSmooth 淡出
+            return tanh(sum * 1.4) * min(1, hornTime / 0.02) * 0.55
         case .highSpeed:   // 缓起长鸣
             return tanh(sum * 0.9) * min(1, hornTime / 0.18) * 0.66
-        default:
+        case .car, .toyota:
             return tanh(sum * 1.1) * min(1, hornTime / 0.02) * 0.65
         }
     }
@@ -1777,7 +1772,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 clunk = sin(u * 2 * .pi * 40) * exp(-u * 45) * min(1, u / 0.004)
             }
             let low: Double = sin(metroRumble) + 0.4 * sin(2 * metroRumble)
-            return tanh(whine * (0.18 + 0.22 * thr) + low * 0.42 + clunk * 0.5) * vol * 0.62
+            return tanh(whine * (0.16 + 0.20 * thr) + low * 0.55 + clunk * 0.6) * vol * 0.68   // 2.1.6：低频轰鸣加重
         }
         let f0: Double = max(rpm, 500) / 60 * 3
         metroPhase += 2 * .pi * f0 / sampleRate
@@ -1940,7 +1935,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                         a += res.2 / (1 + d * d)
                     }
                     a /= pow(k, 0.55)
-                    if f > 70 && f < 130 { a *= 1.8 }
+                    if f > 60 && f < 140 { a *= 2.0 }   // 2.1.6：低音拉满
                     a *= min(1, (3200 - f) / 700)
                 }
                 self.presenceAmps[i] = a
@@ -1949,10 +1944,10 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             let presenceNorm: Double = presenceSum > 0 ? 1 / (presenceSum / 2).squareRoot() : 0
             let burble: Double      // 半阶分量：V缸/水平对置的“咕噜”感
             switch veh {
-            case .harley: burble = 0.9
-            case .subaru: burble = 0.7
-            case .v8, .hellcat: burble = 0.6
-            case .ducati, .maseratiV8: burble = 0.45
+            case .harley: burble = 1.0
+            case .subaru: burble = 0.85
+            case .v8, .hellcat: burble = 0.75
+            case .ducati, .maseratiV8: burble = 0.55
             default: burble = 0.15
             }
             if self.firingIndex >= intervals.count { self.firingIndex = 0 }
@@ -2010,25 +2005,27 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             // 次谐波层频率压进 18~60Hz：怠速约 25~30Hz 沉底，高转爬到约 60Hz 不糊成一片。
             let bassWeight: Double
             switch veh {
-            case .v8: bassWeight = 1.0
-            case .subaru: bassWeight = 1.0
-            case .turbo4: bassWeight = 0.95
-            case .v12, .v12Deep: bassWeight = 1.0
-            case .motorcycle: bassWeight = 0.95
-            case .lamboV10: bassWeight = 0.95
-            case .maseratiV8: bassWeight = 1.05
-            case .ferrariV12: bassWeight = 1.0
-            case .porscheFlat6: bassWeight = 0.95
-            case .hellcat: bassWeight = 1.15
-            case .harley: bassWeight = 1.1
-            case .kawasaki: bassWeight = 0.9
-            case .ducati: bassWeight = 1.0
-            case .jet: bassWeight = 1.15
-            case .metro, .truckDiesel: bassWeight = 1.0
+            case .v8: bassWeight = 1.15
+            case .subaru: bassWeight = 1.15
+            case .turbo4: bassWeight = 1.05
+            case .v12: bassWeight = 1.0
+            case .v12Deep: bassWeight = 1.10
+            case .motorcycle: bassWeight = 1.0
+            case .lamboV10: bassWeight = 1.0
+            case .maseratiV8: bassWeight = 1.15
+            case .ferrariV12: bassWeight = 1.05
+            case .porscheFlat6: bassWeight = 1.0
+            case .hellcat: bassWeight = 1.25
+            case .harley: bassWeight = 1.2
+            case .kawasaki: bassWeight = 0.95
+            case .ducati: bassWeight = 1.1
+            case .jet: bassWeight = 1.2
+            case .metro: bassWeight = 1.1
+            case .truckDiesel: bassWeight = 1.0
             case .policeSiren: bassWeight = 0.8
             case .fireSiren: bassWeight = 0.8
             case .ambulanceSiren: bassWeight = 0.8
-            case .f1: bassWeight = 0.95
+            case .f1: bassWeight = 1.05
             }
             let subFreq = 18 + 42 * (1 - exp(-max(0, baseFreq) / 90))
             // 怠速就有沉底轰鸣，油门越深低音越猛；倒车收一点（保哔声清楚）。
@@ -2037,7 +2034,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             // 一半时间 |x|>0.96），低音每周期被削波生成高频谐波=滋滋响，
             // 音量越大削得越狠。增益回落到 0.58，低音主体仍在（能量占比约
             // 96%），但给限幅留出余量，不再靠削波出声。
-            var bassTargetGain = 0.42 * (isCylinderNamed ? 1.0 : 0.85) * bassWeight * (0.60 + 0.90 * thr) * vol * (0.68 + 0.48 * valve)   // 2.0.4 修复注释吃掉乘法；低音靠60~150Hz谐波，留余量
+            var bassTargetGain = 0.46 * (isCylinderNamed ? 1.0 : 0.85) * bassWeight * (0.60 + 0.90 * thr) * vol * (0.68 + 0.48 * valve)   // 2.0.4 修复注释吃掉乘法；低音靠60~150Hz谐波，留余量
             if reverse { bassTargetGain *= 0.65 }
             if !engineSoundOn { bassTargetGain = 0 }
             // 涡轮哨频率：随转速和油门升
@@ -2280,7 +2277,10 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     let cycle = self.beepTime.truncatingRemainder(dividingBy: 0.6)
                     if cycle < 0.18 {
                         let env = min(1, min(cycle, 0.18 - cycle) / 0.015)
-                        sample += sin(2 * .pi * 1000 * self.beepTime) * 0.30 * vol * env
+                        // 2.1.6：倒车声加大（0.30→0.48）并叠二次谐波，小喇叭也听得清
+                        let beep: Double = sin(2 * .pi * 1000 * self.beepTime)
+                            + 0.35 * sin(2 * .pi * 2000 * self.beepTime)
+                        sample += beep * 0.48 * max(vol, 0.35) * env
                     }
                 }
                 if overspeed {

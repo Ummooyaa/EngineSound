@@ -415,20 +415,36 @@ struct ContentView: View {
     /// 1.8 驾驶控制：喇叭 / 转向灯 / 排气阀门
     private var controlsCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            // Claude修：仿真车布局。第一排 左转 / 点火 / 右转；第二排 倒车 / 大喇叭 / 校准
-            HStack {
-                turnSignalButton(.left).frame(width: 84)
-                Spacer()
-                startButton
-                Spacer()
-                turnSignalButton(.right).frame(width: 84)
-            }
+            // 2.1.6：第一排 倒车 / 点火 / 转向（左右转向合成一个，声音一样）；
+            // 第二排 超速音频开关 / 大喇叭 / 校准（原倒车位置改超速音频）
             HStack {
                 Button {
                     engine.setReverseManual(!engine.reverseManual)
                 } label: {
-                    roundLabel(title: engine.reverseManual ? "倒车中" : "倒车", icon: "r.circle.fill",
-                               active: engine.reverseManual)
+                    VStack(spacing: 3) {
+                        Image(systemName: "r.circle.fill").font(.headline)
+                        Text(engine.reverseManual ? "倒车中" : "倒车").font(.caption.bold())
+                    }
+                    .foregroundStyle(engine.reverseManual ? .black : .white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 9)
+                    .background(engine.reverseManual ? Color.red : Color.white.opacity(0.08),
+                                in: RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+                .frame(width: 84)
+                Spacer()
+                startButton
+                Spacer()
+                turnToggleButton.frame(width: 84)
+            }
+            HStack {
+                Button {
+                    engine.setOverspeedEnabled(!engine.overspeedEnabled)
+                } label: {
+                    roundLabel(title: engine.overspeedEnabled ? "超速音频开" : "超速音频",
+                               icon: engine.overspeedEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
+                               active: engine.overspeedEnabled)
                 }
                 .buttonStyle(.plain)
                 Spacer()
@@ -531,18 +547,19 @@ struct ContentView: View {
         .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))
     }
 
-    private func turnSignalButton(_ signal: TurnSignal) -> some View {
-        let selected = engine.turnSignal == signal
+    // 2.1.6：转向合成一个开关（左右声音一样），内部用 .left 表示开
+    private var turnToggleButton: some View {
+        let selected = engine.turnSignal != .off
         return TimelineView(.periodic(from: .now, by: 0.353)) { context in
             let blinkOn = Int(context.date.timeIntervalSince1970 / 0.353) % 2 == 0
             Button {
-                engine.setTurnSignal(selected && signal != .off ? .off : signal)
+                engine.setTurnSignal(selected ? .off : .left)
             } label: {
                 VStack(spacing: 3) {
-                    Image(systemName: signal.icon)
+                    Image(systemName: "arrow.left.and.right")
                         .font(.headline)
-                        .opacity(selected && signal != .off && !blinkOn ? 0.25 : 1)
-                    Text(signal.rawValue).font(.caption.bold())
+                        .opacity(selected && !blinkOn ? 0.25 : 1)
+                    Text("转向").font(.caption.bold())
                 }
                 .foregroundStyle(selected ? .black : .white)
                 .frame(maxWidth: .infinity)
@@ -619,23 +636,7 @@ struct ContentView: View {
                 Spacer()
                 Text("地板油").font(.footnote).foregroundStyle(.secondary)
             }
-            Text(engine.isHoldingThrottle ? "轰油门中…松开回落" : "按住轰油门")
-                .font(.title3.bold())
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 22)
-                .background(engine.isHoldingThrottle ? Color.red : Color.orange,
-                            in: RoundedRectangle(cornerRadius: 16))
-                .scaleEffect(engine.isHoldingThrottle ? 0.97 : 1)
-                .animation(.easeOut(duration: 0.12), value: engine.isHoldingThrottle)
-                .highPriorityGesture(   // Claude修：抢在页面滚动手势之前响应
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { _ in
-                            if !engine.isHoldingThrottle { engine.setThrottleHold(true) }
-                        }
-                        .onEnded { _ in engine.setThrottleHold(false) }
-                )
-            Text("在家模拟：按住按钮油门往上爬，松开自动回落到怠速；也可以拖上面滑杆定住油门。记得先点火。")
+            Text("在家模拟：拖滑杆定住油门，记得先点火。")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .padding()
