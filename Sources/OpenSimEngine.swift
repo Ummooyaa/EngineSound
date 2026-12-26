@@ -132,7 +132,7 @@ final class OpenSimEngine: ObservableObject {
             let abl = UnsafeMutableAudioBufferListPointer(audioBufferList)
             let frames = Int(frameCount)
             let sr = 44100.0
-            // 2.3.0 双滑块映射：当前速度/速度上限 = 油门比例，封顶红线百分比。
+            // 2.3.0 双滑块映射：当前速度/速度上限 = 油门比例，封顶转速上限。
             // GPS：比例 = 车速/上限；手动：滑杆本身就是比例。默认 35 码/80% 同旧版。
             let settings = SoundSettings.shared
             let rawThr = self.followGPS ? min(1, self.gpsKmh / settings.speedCap) : self.throttle
@@ -187,7 +187,7 @@ final class OpenSimEngine: ObservableObject {
                         + 0.5 * sin(self.bassPhase * 3)
                     s += sub / 1.6 * 0.55 * self.bassGainSmooth * (0.7 + 0.3 * thr)
                 }
-                // 2.3.1 调音版响度加强：总增益 + tanh 软限幅防削波；boost=1 时与旧版一致。
+                // 2.4.0 响度加强（0~+30dB）：总增益 + tanh 软限幅防削波；boost=1 时与旧版一致。
                 // NaN 守卫：min/max 遇 NaN 会吐出 0.95 直流，不能直接钳。
                 self.boostSmooth += (boost - self.boostSmooth) * 0.001
                 let boosted = self.boostSmooth > 1.001

@@ -25,6 +25,18 @@ struct OpenSimView: View {
         .onChange(of: engine.speedKmh) { _, kmh in
             sim.setGPSSpeed(kmh)
         }
+        // 2.4.0：GPS/手动整体由车型页顶部选择，卡片内无跟随开关；
+        // 手动油门只有一个滑杆（模拟音频卡），仿真共用同一油门值。
+        .onChange(of: engine.mode) { _, m in
+            sim.followGPS = (m == .gps)
+        }
+        .onChange(of: engine.manualThrottle) { _, t in
+            sim.throttle = t
+        }
+        .onAppear {
+            sim.followGPS = (engine.mode == .gps)
+            sim.throttle = engine.manualThrottle
+        }
     }
 
     /// 当前正在播放的发动机属于哪一家
@@ -110,20 +122,14 @@ struct OpenSimView: View {
         .buttonStyle(.plain)
     }
 
-    /// 油门 / 跟随 GPS / 停止：展开的卡片内显示，全部绑同一 sim 状态
+    /// 停止按钮：油门滑杆只在模拟音频卡有一根，仿真共用同一油门值，
+    /// 卡片内不再放滑杆和跟随 GPS 开关（2.4.0）。
     private var controls: some View {
         VStack(spacing: 10) {
             Divider().overlay(Color.white.opacity(0.12))
             HStack {
-                Text("油门").font(.caption).foregroundStyle(.secondary)
-                Slider(value: $sim.throttle, in: 0...1)
-                    .disabled(sim.followGPS)
-                Text("\(Int(sim.throttle * 100))%")
-                    .font(.caption.bold().monospacedDigit()).foregroundStyle(.white)
-            }
-            HStack {
-                Toggle("跟随 GPS 车速", isOn: $sim.followGPS)
-                    .font(.subheadline).foregroundStyle(.white)
+                Text(engine.mode == .gps ? "跟随 GPS 车速中" : "手动油门中（滑杆在模拟音频卡）")
+                    .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 if sim.playingId != nil {
                     Button("停止") { sim.stop() }

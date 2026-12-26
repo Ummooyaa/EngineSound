@@ -263,7 +263,17 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var accelSplit10: Double?             // 0~10 码分段
     @Published var accelSplit20: Double?             // 0~20 码分段
     @Published var accelSplit30: Double?             // 0~30 码分段
+    // 2.4.0 0~50 码加速：单独卡片、单独胶囊开关；与 0~35 共用一趟计时，
+    // 冲过 35 先记 35 成绩线，再冲到 50 记 50 成绩。默认关，关时行为同旧版。
+    @Published var accel50Enabled = false
+    @Published var accel50LastTime: Double?
+    @Published var accel50BestTime: Double?
+    @Published var accel50BestDate: Date?
+    @Published var accel50RunCount = 0
+    @Published var accel50IsNewBest = false
+    @Published var accelSplit35: Double?             // 0~35 码分段（50 卡片里显示）
     // 2.0 单次骑行统计：点火开始、熄火结算
+    @Published var tripStatsEnabled = true   // 2.4.0 骑行统计单独开关，默认开
     @Published var tripActive = false
     @Published var tripElapsedSec: Double = 0        // 本次骑行已用时间（秒）
     @Published var tripMovingSec: Double = 0         // 本次移动时间（车速 > 2 码）
@@ -285,11 +295,11 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     /// 当前目标怠速：冷启动时明显高于热车怠速，随暖机回落。
     var effectiveIdleRPM: Double { vehicle.idleRPM * (1 + 0.55 * coldFactor) }
 
-    /// 2.3.0 双滑块映射（原车型）：速度上限决定油门比例，红线百分比按比例缩放
+    /// 2.3.0 双滑块映射（原车型）：速度上限决定油门比例，转速上限按比例缩放
     /// 各车型原有拉升范围（revRange）。默认 35 码/80% 时与旧版完全一致；
     /// V12 第一版只拉怠速→10% 的性格保留，红线滑块调的是这个范围的倍数
     /// （80% 为基准，100% 时 V12 拉到 12.5%、柴油/警笛封顶真红线）。
-    /// 移植仿真那边是精确的「拉到红线百分比」，见 OpenSimEngine。
+    /// 移植仿真那边是精确的「拉到转速上限」，见 OpenSimEngine。
     var effectiveRevRange: Double {
         min(1.0, vehicle.revRange * SoundSettings.shared.redlineFraction / 0.8)
     }
@@ -339,6 +349,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var accelPeakSpeed: Double = 0
     private var accelPreviousSpeed: Double = 0
     private var accelPreviousDate: Date?
+    private var accel35RecordedThisRun = false   // 本趟 35 成绩线是否已记（50 开时不停表）
     // 2.0 骑行统计内部状态
     private var tripStartDate: Date?
     private var lastTripLocation: CLLocation?
@@ -522,6 +533,20 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         accelRunCount = UserDefaults.standard.integer(forKey: "accelRunCount")
         let savedBestDate = UserDefaults.standard.double(forKey: "accelBestDate")
         if savedBestDate > 0 { accelBestDate = Date(timeIntervalSince1970: savedBestDate) }
+        // 2.4.0 0~50 开关与成绩、骑行统计开关恢复
+        if UserDefaults.standard.object(forKey: "accel50Enabled") != nil {
+            accel50Enabled = UserDefaults.standard.bool(forKey: "accel50Enabled")
+        }
+        let saved50Best = UserDefaults.standard.double(forKey: "accel50BestTime")
+        if saved50Best > 0 { accel50BestTime = saved50Best }
+        let saved50Last = UserDefaults.standard.double(forKey: "accel50LastTime")
+        if saved50Last > 0 { accel50LastTime = saved50Last }
+        accel50RunCount = UserDefaults.standard.integer(forKey: "accel50RunCount")
+        let saved50BestDate = UserDefaults.standard.double(forKey: "accel50BestDate")
+        if saved50BestDate > 0 { accel50BestDate = Date(timeIntervalSince1970: saved50BestDate) }
+        if UserDefaults.standard.object(forKey: "tripStatsEnabled") != nil {
+            tripStatsEnabled = UserDefaults.standard.bool(forKey: "tripStatsEnabled")
+        }
         // 2.0 骑行历史恢复
         if let data = UserDefaults.standard.data(forKey: "rideHistory"),
            let decoded = try? JSONDecoder().decode([RideRecord].self, from: data) {
@@ -557,6 +582,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         accelStillTime = 0
         accelStartDate = nil
         accelIsNewBest = false
+        accel50IsNewBest = false
+        accel35RecordedThisRun = false
         accelStatusText = mode == .gps ? "停车停稳后自动待命" : "切到 GPS 车速模式后自动计时"
         beginTrip()
         startAudio()
@@ -705,10 +732,42 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     func setAccelTimerEnabled(_ on: Bool) {
         accelTimerEnabled = on
         UserDefaults.standard.set(on, forKey: "accelTimerEnabled")
-        if !on {
+        if !on && !accel50Enabled {
             cancelAccelerationRun(reason: "加速计时已关闭")
-        } else {
+        } else if on {
             accelStatusText = mode == .gps ? "停车停稳后自动待命" : "切到 GPS 车速模式后自动计时"
+        }
+    }
+
+    /// 2.4.0 0~50 码加速开关（单独卡片的胶囊开关）。
+    func setAccel50Enabled(_ on: Bool) {
+        accel50Enabled = on
+        UserDefaults.standard.set(on, forKey: "accel50Enabled")
+        if !on && !accelTimerEnabled {
+            cancelAccelerationRun(reason: "加速计时已关闭")
+        } else if on {
+            accelStatusText = mode == .gps ? "停车停稳后自动待命" : "切到 GPS 车速模式后自动计时"
+        }
+    }
+
+    /// 清除 0~50 历史最佳（保留上一趟和趟数）。
+    func resetAccel50Best() {
+        accel50BestTime = nil
+        accel50BestDate = nil
+        accel50IsNewBest = false
+        UserDefaults.standard.removeObject(forKey: "accel50BestTime")
+        UserDefaults.standard.removeObject(forKey: "accel50BestDate")
+    }
+
+    /// 2.4.0 骑行统计单独开关：关时点火不开始统计；统计中关掉立即结算。
+    func setTripStatsEnabled(_ on: Bool) {
+        tripStatsEnabled = on
+        UserDefaults.standard.set(on, forKey: "tripStatsEnabled")
+        if !on {
+            finishTrip()
+            tripStatusText = "骑行统计已关闭"
+        } else if !tripActive {
+            tripStatusText = "点火后自动开始统计，熄火结算"
         }
     }
 
@@ -724,8 +783,9 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private func cancelAccelerationRun(reason: String) {
         if accelTimerState == .timing {
             accelElapsed = 0
-            accelSplit10 = nil; accelSplit20 = nil; accelSplit30 = nil
+            accelSplit10 = nil; accelSplit20 = nil; accelSplit30 = nil; accelSplit35 = nil
         }
+        accel35RecordedThisRun = false
         accelTimerState = .idle
         accelStartDate = nil
         accelStillTime = 0
@@ -750,7 +810,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             accelPreviousSpeed = speedKmh
             accelPreviousDate = now
         }
-        guard accelTimerEnabled else { return }
+        guard accelTimerEnabled || accel50Enabled else { return }
         guard mode == .gps else {
             if accelTimerState == .timing || accelTimerState == .ready {
                 cancelAccelerationRun(reason: "切到 GPS 车速模式后自动计时")
@@ -778,8 +838,10 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     if accelStillTime >= 0.5 {
                         accelTimerState = .ready
                         accelElapsed = 0
-                        accelSplit10 = nil; accelSplit20 = nil; accelSplit30 = nil
+                        accelSplit10 = nil; accelSplit20 = nil; accelSplit30 = nil; accelSplit35 = nil
                         accelIsNewBest = false
+                        accel50IsNewBest = false
+                        accel35RecordedThisRun = false
                         accelStatusText = "已待命，起步自动开始计时"
                     } else if accelTimerState == .idle {
                         accelStatusText = "停稳后自动待命…"
@@ -805,9 +867,11 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 accelStartDate = now
                 accelPeakSpeed = speedKmh
                 accelElapsed = 0
-                accelSplit10 = nil; accelSplit20 = nil; accelSplit30 = nil
+                accelSplit10 = nil; accelSplit20 = nil; accelSplit30 = nil; accelSplit35 = nil
                 accelIsNewBest = false
-                accelStatusText = "计时中…冲到 35 码自动停表"
+                accel50IsNewBest = false
+                accel35RecordedThisRun = false
+                accelStatusText = accel50Enabled ? "计时中…冲过 35 记成绩，再冲 50 码停表" : "计时中…冲到 35 码自动停表"
             }
 
         case .timing:
@@ -826,26 +890,48 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             if accelSplit30 == nil, speedKmh >= 30 {
                 accelSplit30 = accelCrossingElapsed(targetKmh: 30, now: now, start: start)
             }
-            if speedKmh >= fullSpeedKmh {
-                finishAccelerationRun(now: now, start: start)
-            } else if accelElapsed > 30 {
-                cancelAccelerationRun(reason: "超过 30 秒未到 35 码，本次作废")
+            // 2.4.0：冲过 35 先记 35 成绩线；0~50 开着不停表，继续冲 50。
+            if speedKmh >= fullSpeedKmh, !accel35RecordedThisRun {
+                accelSplit35 = accelCrossingElapsed(targetKmh: fullSpeedKmh, now: now, start: start)
+                accel35RecordedThisRun = true
+                if accelTimerEnabled {
+                    recordAccel35(result: accelSplit35 ?? accelElapsed, now: now)
+                }
+                if !accel50Enabled {
+                    finishAccelerationRun(now: now, start: start)
+                    return
+                }
+                accelStatusText = "35 码已记，继续冲 50 码…"
+            }
+            if accel50Enabled, speedKmh >= 50 {
+                finishAccel50Run(now: now, start: start)
+            } else if accelElapsed > (accel50Enabled ? 45 : 30) {
+                if accel35RecordedThisRun {
+                    // 35 成绩已记，只是没冲到 50：正常收尾，不作废 35。
+                    accelTimerState = .finished
+                    accelStartDate = nil
+                    accelStatusText = "35 码成绩已记，未冲到 50 码，停车后自动再来"
+                } else {
+                    cancelAccelerationRun(reason: accel50Enabled
+                        ? "超过 45 秒未到 50 码，本次作废" : "超过 30 秒未到 35 码，本次作废")
+                }
             } else if accelElapsed > 1, speedKmh < 2 {
-                cancelAccelerationRun(reason: "中途停下，本次作废，停稳后重新待命")
-            } else if accelPeakSpeed > 15, speedKmh < accelPeakSpeed - 8 {
+                if accel35RecordedThisRun {
+                    accelTimerState = .finished
+                    accelStartDate = nil
+                    accelStatusText = "35 码成绩已记，未冲到 50 码，停车后自动再来"
+                } else {
+                    cancelAccelerationRun(reason: "中途停下，本次作废，停稳后重新待命")
+                }
+            } else if accelPeakSpeed > 15, speedKmh < accelPeakSpeed - 8, !accel35RecordedThisRun {
                 cancelAccelerationRun(reason: "中途明显减速，本次作废")
             }
         }
     }
 
-    private func finishAccelerationRun(now: Date, start: Date) {
-        let result = accelCrossingElapsed(targetKmh: fullSpeedKmh, now: now, start: start)
-        // 太快多半是 GPS 跳变，太慢不算加速成绩，都不记录
-        guard result >= 2, result <= 30 else {
-            cancelAccelerationRun(reason: "成绩异常（GPS 跳变？），本次不记录")
-            return
-        }
-        accelElapsed = result
+    /// 记 0~35 成绩（最佳/上一趟/趟数）。太快多半 GPS 跳变，太慢不算，都不记录。
+    private func recordAccel35(result: Double, now: Date) {
+        guard result >= 2, result <= 30 else { return }
         accelLastTime = result
         accelRunCount += 1
         accelIsNewBest = accelBestTime == nil || result < (accelBestTime ?? .infinity) - 0.001
@@ -857,6 +943,15 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         }
         UserDefaults.standard.set(result, forKey: "accelLastTime")
         UserDefaults.standard.set(accelRunCount, forKey: "accelRunCount")
+    }
+
+    private func finishAccelerationRun(now: Date, start: Date) {
+        let result = accelSplit35 ?? accelCrossingElapsed(targetKmh: fullSpeedKmh, now: now, start: start)
+        guard result >= 2, result <= 30 else {
+            cancelAccelerationRun(reason: "成绩异常（GPS 跳变？），本次不记录")
+            return
+        }
+        accelElapsed = result
         accelTimerState = .finished
         accelStartDate = nil
         accelStillTime = 0
@@ -865,9 +960,42 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             : "完成！0~35 码 \(String(format: "%.2f", result)) 秒，停车后自动再来"
     }
 
+    /// 2.4.0 冲到 50 码停表，记 0~50 成绩（35 成绩线已在中途记过）。
+    private func finishAccel50Run(now: Date, start: Date) {
+        let result = accelCrossingElapsed(targetKmh: 50, now: now, start: start)
+        guard result >= 3, result <= 45 else {
+            accelTimerState = .finished
+            accelStartDate = nil
+            accelStatusText = "0~50 成绩异常（GPS 跳变？），本次不记录"
+            return
+        }
+        accelElapsed = result
+        accel50LastTime = result
+        accel50RunCount += 1
+        accel50IsNewBest = accel50BestTime == nil || result < (accel50BestTime ?? .infinity) - 0.001
+        if accel50IsNewBest {
+            accel50BestTime = result
+            accel50BestDate = now
+            UserDefaults.standard.set(result, forKey: "accel50BestTime")
+            UserDefaults.standard.set(now.timeIntervalSince1970, forKey: "accel50BestDate")
+        }
+        UserDefaults.standard.set(result, forKey: "accel50LastTime")
+        UserDefaults.standard.set(accel50RunCount, forKey: "accel50RunCount")
+        accelTimerState = .finished
+        accelStartDate = nil
+        accelStillTime = 0
+        accelStatusText = accel50IsNewBest
+            ? "新纪录！0~50 码 \(String(format: "%.2f", result)) 秒"
+            : "完成！0~50 码 \(String(format: "%.2f", result)) 秒，停车后自动再来"
+    }
+
     // MARK: - 2.0 单次骑行统计（点火开始、熄火结算）
 
     private func beginTrip() {
+        guard tripStatsEnabled else {
+            tripStatusText = "骑行统计已关闭"
+            return
+        }
         tripActive = true
         tripStartDate = Date()
         tripElapsedSec = 0
@@ -1336,7 +1464,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         syncRender()
     }
 
-    /// GPS：当前速度/速度上限 = 油门比例，封顶红线百分比（2.3.0 双滑块）。
+    /// GPS：当前速度/速度上限 = 油门比例，封顶转速上限（2.3.0 双滑块）。
     private func updateFromGPS() {
         let speed = speedKmh
         let ratio = min(1, max(0, speed / SoundSettings.shared.speedCap))
@@ -1945,9 +2073,9 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 if engineSoundOn {
                     var bed: Double = subOsc * exhaustPulse + infraOsc * (0.85 + 0.3 * mod) + rumble * 0.28
                     if quietBed { bed *= 0.55 }   // Claude修：深低音砸需要安静蓄势   // Claude修：趣味模式引擎底衬调小，别盖住主音效
-                    // 2.3.1 调音版低音：标准版保持旧听感（警笛底衬有低音床、
-                    // V12/柴油旧版被 engineMix 乘没了）；调音版按滑块倍数×2.2
-                    // 真正叠上（关=0），用 fade 包络不用 engineGain。
+                    // 2.4.0 低音叠层：低音关保持旧听感（警笛底衬有低音床、
+                    // V12/柴油旧版被 engineMix 乘没了）；低音开按滑块倍数×2.2
+                    // 真正叠上（关=原样），用 fade 包络不用 engineGain。
                     self.bassScaleSmooth += (bedTarget - self.bassScaleSmooth) * 0.001
                     sample += bed * self.bassGainSmooth * fade * makeup * self.bassScaleSmooth
                 }
@@ -2077,8 +2205,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                         var mixed: Double = body * hornDuck * alertDuck
                         mixed += hornOut + signalOut   // Claude修：混入新喇叭
                         // Claude修：总输出补约 1.6dB；0.7 以下完全线性，超过才软限幅，避免削波杂音。
-                        // 2.3.1 调音版响度加强：总增益乘在这里，后面同一套软限幅防削波；
-                        // 标准/低音版 effectiveBoost=1，与旧版完全一致。
+                        // 2.4.0 响度加强（0~+30dB）：总增益乘在这里，后面同一套软限幅防削波；
+                        // 响度关时 effectiveBoost=1，与旧版完全一致。
                         let loud: Double = mixed * 1.2 * self.boostSmooth
                         let mag: Double = abs(loud)
                         let limited: Double = mag <= 0.7 ? mag : 0.7 + 0.27 * tanh((mag - 0.7) / 0.27)
