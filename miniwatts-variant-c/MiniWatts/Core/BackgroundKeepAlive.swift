@@ -22,7 +22,7 @@ final class BackgroundKeepAlive {
     /// 保证内容真实变化，系统才认它在活动。
     private let contentView = UIView()
     /// ContentSource 要的是 contentViewController，把 contentView 包一层。
-    private let contentViewController = UIViewController()
+    private let contentViewController = AVPictureInPictureVideoCallViewController()
     private var controller: AVPictureInPictureController?
     private var proxy: Proxy?
     private var wantsRunning = false
