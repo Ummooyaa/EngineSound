@@ -23,13 +23,16 @@ struct ContentView: View {
     @StateObject private var engine = EngineManager()
     @StateObject private var sim = OpenSimEngine()   // 2.4.3 提升共享：原车型胶囊要能停仿真
     @ObservedObject private var settings = SoundSettings.shared   // 2.3.0 全局声音参数
-    @State private var overspeedFlash = false
+    @GestureState private var hornHeld = false   // Claude修
     @State private var selfTest: Double = 0   // Claude修：仪表自检动画
     @State private var simAudioExpanded = true   // 「模拟音频」卡片默认展开
     // 2.4.5 声浪轮换：随机/顺序，每 5 分钟换一种；警笛和喷气不参与。
     @State private var rotationMode: RotationMode = .off
     @State private var rotationLastSwitch = Date()
     enum RotationMode { case off, random, sequential }
+    // Claude修（随机轮换失灵）：定时器原来写在 body 里，界面每次刷新都重建、重新计时，
+    // 引擎运行时刷新很频繁，10 秒永远走不到。改为只创建一次。
+    private static let rotationTimer = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
 
     /// 界面徽标直接读 IPA 的真实版本（Info.plist），和侧载页显示永远一致，不再写死。
     private var appVersionText: String {
@@ -87,9 +90,9 @@ struct ContentView: View {
         }
         rotationLastSwitch = Date()
     }
-    private func rotationTick() {
+    private func rotationTick(force: Bool = false) {
         guard rotationMode != .off, engine.isRunning || engine.isStarting,
-              Date().timeIntervalSince(rotationLastSwitch) >= 300 else { return }
+              force || Date().timeIntervalSince(rotationLastSwitch) >= 300 else { return }
         let pool = rotationPool
         guard pool.count > 1 else { return }
         let current = rotationCurrentIndex
@@ -109,6 +112,7 @@ struct ContentView: View {
     private func setRotation(_ mode: RotationMode) {
         rotationMode = rotationMode == mode ? .off : mode
         rotationLastSwitch = Date()
+        rotationTick(force: true)   // Claude修：点火状态下一点就先换一种，之后每 5 分钟换
     }
 
     /// 2.4.4 点火/熄火统一入口，按当前选择恢复：
@@ -116,7 +120,7 @@ struct ContentView: View {
     /// 点火选中仿真就恢复仿真播放（已在播不重启），
     /// 选中原车型就解除静音播原声浪。
     private func toggleIgnition() {
-        if engine.isRunning || engine.isStarting {
+        if (engine.isRunning || engine.isStarting) && !engine.isStoppingNow {
             sim.stop()
             engine.setSimMuted(sim.selectedId != nil)
             engine.stopEngine()
@@ -160,19 +164,11 @@ struct ContentView: View {
             }
             .tabItem { Label("车型", systemImage: "car.fill") }
 
-            // 2.4.0 记录页默认展开、去重复：超速提醒最上面，
-            // 加速 0~35 / 0~50 / 骑行统计各一张卡、各带胶囊开关。
-            page {
-                overspeedCard
-                accelerationCard.padding().racingCard()
-                accel50Card
-                tripCard.padding().racingCard()
-            }
-            .tabItem { Label("记录", systemImage: "list.bullet.rectangle") }
         }
         .preferredColorScheme(.dark)
         .tint(Racing.accent)
-        .onReceive(Timer.publish(every: 10, on: .main, in: .common).autoconnect()) { _ in
+        .onAppear { settings.bassEnabled = false }   // Claude修：低音强度已删，固定原声
+        .onReceive(Self.rotationTimer) { _ in
             rotationTick()
         }
     }
@@ -222,17 +218,13 @@ struct ContentView: View {
                     withAnimation(.easeInOut(duration: 0.45)) { selfTest = 0 }
                 }
             }
-            if engine.isOverspeed {
-                Label("超速！超过 \(Int(engine.overspeedLimitKmh)) 码", systemImage: "exclamationmark.triangle.fill")
-                    .font(.headline.bold()).foregroundStyle(.red)
-            }
             HStack(spacing: 8) {
                 Text("油门").font(.caption).foregroundStyle(.secondary)
                 ProgressView(value: min(1, max(0, engine.throttle))).tint(Racing.accent)
                 Text("\(Int(engine.throttle * 100))%").font(.caption.bold().monospacedDigit()).foregroundStyle(.white)
             }
             Text("运动状态：\(engine.motionStateText) · 前后加速度 \(String(format: "%+.2f", engine.longitudinalAccelG))g")
-                .font(.footnote).foregroundStyle(engine.effectiveReverse ? .orange : .secondary)
+                .font(.footnote).foregroundStyle(.secondary)
             if engine.isColdStart {
                 VStack(spacing: 4) {
                     Label("冷启动高怠速 · 暖机中（目标怠速 \(Int(engine.effectiveIdleRPM)) rpm）",
@@ -250,23 +242,6 @@ struct ContentView: View {
         }
         .padding()
         .racingCard()
-        .overlay {
-            if engine.isOverspeed {
-                RoundedRectangle(cornerRadius: 16)
-                    .stroke(Color.red, lineWidth: 4)
-                    .opacity(overspeedFlash ? 1 : 0.15)
-            }
-        }
-        .onChange(of: engine.isOverspeed) { _, over in
-            if over {
-                overspeedFlash = false
-                withAnimation(.easeInOut(duration: 0.35).repeatForever(autoreverses: true)) {
-                    overspeedFlash = true
-                }
-            } else {
-                withAnimation(.default) { overspeedFlash = false }
-            }
-        }
     }
 
     // Claude修：圆形点火按钮
@@ -276,106 +251,19 @@ struct ContentView: View {
         } label: {
             VStack(spacing: 4) {
                 Image(systemName: "power").font(.system(size: 30, weight: .bold))
-                Text(engine.isStarting ? "打火中" : (engine.isRunning ? "熄火" : "点火"))
+                Text(engine.isStarting ? "打火中" : ((engine.isRunning && !engine.isStoppingNow) ? "熄火" : "点火"))
                     .font(.caption.bold())
             }
             .foregroundStyle(.white)
             .frame(width: 92, height: 92)
-            .background(LinearGradient(colors: engine.isRunning ? [.red, .orange] : [.green, .teal],
+            .background(LinearGradient(colors: (engine.isRunning && !engine.isStoppingNow) ? [.red, .orange] : [.green, .teal],
                                        startPoint: .top, endPoint: .bottom), in: Circle())
             .overlay(Circle().stroke(Color.white.opacity(0.35), lineWidth: 3))
-            .shadow(color: (engine.isRunning ? Color.red : Color.green).opacity(0.45), radius: 12, y: 4)
+            .shadow(color: ((engine.isRunning && !engine.isStoppingNow) ? Color.red : Color.green).opacity(0.45), radius: 12, y: 4)
         }
         .buttonStyle(.plain)
     }
 
-    /// 1.9 加速计时：0~35 码（电瓶车版百公里），停车停稳自动待命，起步自动计时
-    private var accelerationCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Image(systemName: "timer")
-                    .font(.title3.bold()).foregroundStyle(Racing.accent)
-                Text("加速计时 · 0~35 码").font(.headline).foregroundStyle(.white)
-                if engine.accelIsNewBest && engine.accelTimerState == .finished {
-                    Text("新纪录")
-                        .font(.caption.bold()).foregroundStyle(.black)
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Color.yellow, in: Capsule())
-                }
-                Spacer()
-                capsuleSwitch(isOn: Binding(
-                    get: { engine.accelTimerEnabled },
-                    set: { engine.setAccelTimerEnabled($0) }
-                ))
-            }
-
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(accelDisplayTime)
-                    .font(.system(size: 54, weight: .heavy, design: .rounded).monospacedDigit())
-                    .foregroundStyle(accelTimeColor)
-                Text("秒").font(.headline.bold()).foregroundStyle(.secondary)
-                Spacer()
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(engine.accelStatusText)
-                        .font(.subheadline.bold())
-                        .foregroundStyle(accelTimeColor)
-                        .multilineTextAlignment(.trailing)
-                    Text(engine.mode == .gps ? "GPS 真实车速计成绩" : "手动模式不计成绩")
-                        .font(.caption).foregroundStyle(.white.opacity(0.55))
-                }
-            }
-
-            // 进度：当前码数 / 35
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.14)).frame(height: 10)
-                    Capsule()
-                        .fill(LinearGradient(colors: [Racing.accent, Racing.accent2],
-                                             startPoint: .leading, endPoint: .trailing))
-                        .frame(width: geo.size.width * CGFloat(min(1, max(0, engine.speedKmh / 35))), height: 10)
-                }
-            }
-            .frame(height: 10)
-            .animation(.easeOut(duration: 0.15), value: engine.speedKmh)
-
-            // 分段成绩
-            if engine.accelSplit10 != nil || engine.accelSplit20 != nil || engine.accelSplit30 != nil {
-                HStack(spacing: 12) {
-                    accelSplitView(title: "0~10 码", value: engine.accelSplit10)
-                    accelSplitView(title: "0~20 码", value: engine.accelSplit20)
-                    accelSplitView(title: "0~30 码", value: engine.accelSplit30)
-                }
-            }
-
-            HStack(spacing: 12) {
-                accelRecordView(icon: "trophy.fill", title: "历史最佳",
-                                value: engine.accelBestTime.map { String(format: "%.2f 秒", $0) } ?? "暂无",
-                                sub: engine.accelBestDate.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "冲一趟 35 码就有")
-                accelRecordView(icon: "flag.checkered", title: "上一趟",
-                                value: engine.accelLastTime.map { String(format: "%.2f 秒", $0) } ?? "暂无",
-                                sub: "已完成 \(engine.accelRunCount) 趟")
-            }
-
-            HStack {
-                Text("停车停稳自动待命，起步自动开始，冲到 35 码自动停表；中途停下或明显减速作废。骑行别看手机，安全第一。")
-                    .font(.caption).foregroundStyle(.white.opacity(0.55))
-                Spacer()
-                if engine.accelBestTime != nil {
-                    Button("清除最佳") { engine.resetAccelBest() }
-                        .font(.caption.bold())
-                        .buttonStyle(.bordered)
-                        .tint(.white.opacity(0.7))
-                }
-            }
-        }
-        .overlay {
-            if engine.accelTimerState == .ready {
-                RoundedRectangle(cornerRadius: 20).stroke(Color.green.opacity(0.7), lineWidth: 2)
-            } else if engine.accelTimerState == .timing {
-                RoundedRectangle(cornerRadius: 20).stroke(Racing.accent.opacity(0.8), lineWidth: 2)
-            }
-        }
-    }
 
     private var accelDisplayTime: String {
         switch engine.accelTimerState {
@@ -420,86 +308,6 @@ struct ContentView: View {
         .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
     }
 
-    /// 2.0 单次骑行统计：点火开始、熄火结算，带历史记录
-    private var tripCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Image(systemName: "map.fill")
-                    .font(.title3.bold()).foregroundStyle(Racing.accent)
-                Text("骑行统计").font(.headline).foregroundStyle(.white)
-                if engine.tripActive {
-                    Text("统计中")
-                        .font(.caption.bold()).foregroundStyle(.black)
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Color.green, in: Capsule())
-                }
-                Spacer()
-                capsuleSwitch(isOn: Binding(
-                    get: { engine.tripStatsEnabled },
-                    set: { engine.setTripStatsEnabled($0) }
-                ))
-            }
-            Text(engine.tripStatusText)
-                .font(.caption).foregroundStyle(.white.opacity(0.55))
-
-            // 本次四项：时间 / 距离 / 平均速度 / 最高速度
-            HStack(spacing: 10) {
-                tripStatView(icon: "clock.fill", title: "骑行时间",
-                             value: formatDuration(engine.tripElapsedSec),
-                             sub: "移动 \(formatDuration(engine.tripMovingSec))")
-                tripStatView(icon: "road.lanes", title: "距离",
-                             value: formatDistance(engine.tripDistanceKm),
-                             sub: engine.mode == .gps ? "GPS 累计" : "手动不计")
-            }
-            HStack(spacing: 10) {
-                tripStatView(icon: "gauge.medium", title: "平均速度",
-                             value: String(format: "%.1f 码", engine.tripAvgSpeedKmh),
-                             sub: "移动均速 \(String(format: "%.1f", engine.tripMovingAvgSpeedKmh)) 码")
-                tripStatView(icon: "flame.fill", title: "最高速度",
-                             value: String(format: "%.0f 码", engine.tripMaxSpeedKmh),
-                             sub: "本次最高")
-            }
-
-            // 上次结算
-            if !engine.tripActive, let last = engine.lastTrip {
-                Text("上次：\(formatDistance(last.distanceKm)) · \(formatDuration(last.durationSec)) · 均速 \(String(format: "%.1f", last.avgSpeedKmh)) 码 · 最高 \(String(format: "%.0f", last.maxSpeedKmh)) 码 · \(last.vehicleName)")
-                    .font(.footnote).foregroundStyle(.white.opacity(0.75))
-            }
-
-            // 历史记录（最近 5 条）
-            if !engine.rideHistory.isEmpty {
-                Divider().overlay(Color.white.opacity(0.12))
-                HStack {
-                    Text("历史记录（共 \(engine.rideHistory.count) 次 · 累计 \(formatDistance(engine.rideTotalDistanceKm))）")
-                        .font(.subheadline.bold()).foregroundStyle(.white)
-                    Spacer()
-                    Button("清除历史") { engine.clearRideHistory() }
-                        .font(.caption.bold())
-                        .buttonStyle(.bordered)
-                        .tint(.white.opacity(0.7))
-                }
-                ForEach(engine.rideHistory.prefix(5)) { record in
-                    HStack(spacing: 8) {
-                        Text(record.startDate.formatted(date: .abbreviated, time: .shortened))
-                            .font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Text("\(formatDistance(record.distanceKm)) · \(formatDuration(record.durationSec)) · 均 \(String(format: "%.0f", record.avgSpeedKmh)) · 最高 \(String(format: "%.0f", record.maxSpeedKmh)) 码")
-                            .font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.85))
-                    }
-                }
-                Text("点火自动开始、熄火自动结算；太短的（<0.1km 且 <60 秒）不进历史。平均速度含等红灯，移动均速不含。")
-                    .font(.caption).foregroundStyle(.white.opacity(0.55))
-            } else {
-                Text("点火自动开始、熄火自动结算，骑一趟就有历史记录。")
-                    .font(.caption).foregroundStyle(.white.opacity(0.55))
-            }
-        }
-        .overlay {
-            if engine.tripActive {
-                RoundedRectangle(cornerRadius: 20).stroke(Color.green.opacity(0.55), lineWidth: 2)
-            }
-        }
-    }
 
     private func tripStatView(icon: String, title: String, value: String, sub: String) -> some View {
         VStack(spacing: 3) {
@@ -531,38 +339,15 @@ struct ContentView: View {
     /// 1.8 驾驶控制：喇叭 / 转向灯 / 排气阀门
     private var controlsCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            // 2.1.6：第一排 倒车 / 点火 / 转向（左右转向合成一个，声音一样）；
-            // 第二排 超速音频开关 / 大喇叭 / 校准（原倒车位置改超速音频）
+            // Claude修：第一排 点火 / 转向，第二排 大喇叭
             HStack {
-                Button {
-                    engine.setReverseManual(!engine.reverseManual)
-                } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: "r.circle.fill").font(.headline)
-                        Text(engine.reverseManual ? "倒车中" : "倒车").font(.caption.bold())
-                    }
-                    .foregroundStyle(engine.reverseManual ? .black : .white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 9)
-                    .background(engine.reverseManual ? Color.red : Color.white.opacity(0.08),
-                                in: RoundedRectangle(cornerRadius: 12))
-                }
-                .buttonStyle(.plain)
-                .frame(width: 84)
+                Color.clear.frame(width: 84, height: 1)   // Claude修：倒车按钮已删，占位让点火居中
                 Spacer()
                 startButton
                 Spacer()
                 turnToggleButton.frame(width: 84)
             }
             HStack {
-                Button {
-                    engine.setOverspeedEnabled(!engine.overspeedEnabled)
-                } label: {
-                    roundLabel(title: engine.overspeedEnabled ? "超速音频开" : "超速音频",
-                               icon: engine.overspeedEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
-                               active: engine.overspeedEnabled)
-                }
-                .buttonStyle(.plain)
                 Spacer()
                 VStack(spacing: 6) {
                     Image(systemName: "megaphone.fill").font(.system(size: 44))
@@ -580,25 +365,15 @@ struct ContentView: View {
                 .overlay(Circle().stroke(Racing.accent.opacity(0.7), lineWidth: 2))
                 .contentShape(Circle())
                 .scaleEffect(engine.isHornPressed ? 0.96 : 1)
+                // Claude修：GestureState 在手势被滚动/来电打断时也会复位，喇叭不会卡住
                 .gesture(
                     DragGesture(minimumDistance: 0)
-                        .onChanged { _ in
-                            if !engine.isHornPressed { engine.setHornPressed(true) }
-                        }
-                        .onEnded { _ in engine.setHornPressed(false) }
+                        .updating($hornHeld) { _, held, _ in held = true }
                 )
+                .onChange(of: hornHeld) { _, held in engine.setHornPressed(held) }
+                .onDisappear { if engine.isHornPressed { engine.setHornPressed(false) } }
                 .accessibilityLabel("喇叭，轻点短响，按住长响")
                 Spacer()
-                Button {
-                    engine.calibrateForward()
-                } label: {
-                    roundLabel(title: engine.forwardCalibrated ? "重新校准" : "校准车头", icon: "location.north.fill",
-                               active: false)
-                }
-                .buttonStyle(.plain)
-            }
-            if engine.autoReverseDetected {   // Claude修：保留原倒车按钮里的疑似倒车提示
-                Text("加速度计：疑似倒车").font(.caption).foregroundStyle(.orange)
             }
             HStack {
                 Text("喇叭声音").font(.subheadline.bold()).foregroundStyle(.white)
@@ -635,44 +410,11 @@ struct ContentView: View {
                 .labelsHidden()
                 .tint(Racing.accent)
             }
-
-            // 2.4.0 超速提醒开关（与记录页超速提醒卡同一状态，任一处改两处同步）
-            HStack(spacing: 12) {
-                Image(systemName: engine.overspeedEnabled ? "exclamationmark.triangle.fill" : "exclamationmark.triangle")
-                    .font(.title2)
-                    .foregroundStyle(engine.overspeedEnabled ? .red : .secondary)
-                    .frame(width: 36)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("超速提醒 \(engine.overspeedEnabled ? "开" : "关")")
-                        .font(.subheadline.bold()).foregroundStyle(.white)
-                    Text("超过 \(Int(engine.overspeedLimitKmh)) 码双哔提醒 + 红闪，限速在记录页调。")
-                        .font(.caption).foregroundStyle(.white.opacity(0.55))
-                }
-                Spacer()
-                Toggle("", isOn: Binding(
-                    get: { engine.overspeedEnabled },
-                    set: { engine.setOverspeedEnabled($0) }
-                ))
-                .labelsHidden()
-                .tint(Racing.accent)
-            }
-
         }
         .padding()
         .racingCard()
     }
 
-    // Claude修：圆形小按钮样式
-    private func roundLabel(title: String, icon: String, active: Bool) -> some View {
-        VStack(spacing: 4) {
-            Image(systemName: icon).font(.title2.bold())
-            Text(title).font(.caption2.bold())
-        }
-        .foregroundStyle(.white)
-        .frame(width: 72, height: 72)
-        .background(active ? Color.red : Color.white.opacity(0.09), in: Circle())
-        .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))
-    }
 
     // 2.1.6：转向合成一个开关（左右声音一样），内部用 .left 表示开
     private var turnToggleButton: some View {
@@ -734,17 +476,6 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             if simAudioExpanded {
-                // 2.4.5 轮换按钮：点开后每 5 分钟自动换一种声浪（警笛/喷气不参与），再点关
-                HStack(spacing: 10) {
-                    rotationButton(title: "随机轮换", icon: "shuffle", mode: .random)
-                    rotationButton(title: "顺序轮换", icon: "arrow.right.circle", mode: .sequential)
-                }
-                if rotationMode != .off {
-                    Text(rotationMode == .random
-                         ? "随机轮换中：点火播放时每 5 分钟随机换一种，警笛和喷气不参与。再点一次关闭。"
-                         : "顺序轮换中：点火播放时每 5 分钟按列表换下一种，警笛和喷气不参与。再点一次关闭。")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 10)], spacing: 10) {
                     ForEach(VehicleType.allCases) { v in
                         // 2.4.4 高亮 = 当前选中：选了仿真时原车型不高亮
@@ -846,6 +577,18 @@ struct ContentView: View {
                  ? "跟随 GPS 真实车速，声浪随速度升降。"
                  : "手动油门：拖模拟音频卡里的滑杆定油门（只有一个滑杆，仿真卡共用）。")
                 .font(.footnote).foregroundStyle(.secondary)
+            // Claude修：从模拟音频卡移到车速来源下面
+            // 2.4.5 轮换按钮：点开后每 5 分钟自动换一种声浪（警笛/喷气不参与），再点关
+            HStack(spacing: 10) {
+                rotationButton(title: "随机轮换", icon: "shuffle", mode: .random)
+                rotationButton(title: "顺序轮换", icon: "arrow.right.circle", mode: .sequential)
+            }
+            if rotationMode != .off {
+                Text(rotationMode == .random
+                     ? "随机轮换中：点火播放时每 5 分钟随机换一种，警笛和喷气不参与。再点一次关闭。"
+                     : "顺序轮换中：点火播放时每 5 分钟按列表换下一种，警笛和喷气不参与。再点一次关闭。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
         }
         .padding()
         .racingCard()
@@ -856,23 +599,6 @@ struct ContentView: View {
     private var dualSliderCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("速度 / 转速自定义").font(.headline).foregroundStyle(.white)
-            HStack {
-                Text("低音强度").font(.subheadline.bold()).foregroundStyle(.white)
-                Spacer()
-                capsuleSwitch(isOn: $settings.bassEnabled)
-            }
-            HStack {
-                Text("强度").font(.caption).foregroundStyle(.secondary)
-                Slider(value: $settings.bassLevel, in: 0...1.5, step: 0.05)
-                    .disabled(!settings.bassEnabled)
-                Text("\(Int(settings.bassLevel * 100))%")
-                    .font(.caption.bold().monospacedDigit()).foregroundStyle(.white)
-                    .frame(minWidth: 52, alignment: .trailing)
-            }
-            .opacity(settings.bassEnabled ? 1 : 0.4)
-
-            Divider().overlay(Color.white.opacity(0.12))
-
             HStack {
                 Text("响度加强").font(.subheadline.bold()).foregroundStyle(.white)
                 Spacer()
@@ -935,87 +661,6 @@ struct ContentView: View {
         .racingCard()
     }
 
-    /// 2.4.0 0~47 码加速：单独卡片、胶囊开关。与 0~35 共用一趟计时，
-    /// 冲过 35 先记 35 成绩线，再冲到 50 记 50 成绩。
-    private var accel50Card: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Image(systemName: "timer")
-                    .font(.title3.bold()).foregroundStyle(Racing.accent)
-                Text("加速计时 · 0~47 码").font(.headline).foregroundStyle(.white)
-                if engine.accel50IsNewBest && engine.accelTimerState == .finished {
-                    Text("新纪录")
-                        .font(.caption.bold()).foregroundStyle(.black)
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Color.yellow, in: Capsule())
-                }
-                Spacer()
-                capsuleSwitch(isOn: Binding(
-                    get: { engine.accel50Enabled },
-                    set: { engine.setAccel50Enabled($0) }
-                ))
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(accel50DisplayTime)
-                    .font(.system(size: 54, weight: .heavy, design: .rounded).monospacedDigit())
-                    .foregroundStyle(accelTimeColor)
-                Text("秒").font(.headline.bold()).foregroundStyle(.secondary)
-                Spacer()
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(engine.accelStatusText)
-                        .font(.subheadline.bold())
-                        .foregroundStyle(accelTimeColor)
-                        .multilineTextAlignment(.trailing)
-                    Text(engine.mode == .gps ? "GPS 真实车速计成绩" : "手动模式不计成绩")
-                        .font(.caption).foregroundStyle(.white.opacity(0.55))
-                }
-            }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.14)).frame(height: 10)
-                    Capsule()
-                        .fill(LinearGradient(colors: [Racing.accent, Racing.accent2],
-                                             startPoint: .leading, endPoint: .trailing))
-                        .frame(width: geo.size.width * CGFloat(min(1, max(0, engine.speedKmh / 47))), height: 10)
-                }
-            }
-            .frame(height: 10)
-            .animation(.easeOut(duration: 0.15), value: engine.speedKmh)
-            if engine.accelSplit35 != nil {
-                HStack(spacing: 12) {
-                    accelSplitView(title: "0~35 码", value: engine.accelSplit35)
-                }
-            }
-            HStack(spacing: 12) {
-                accelRecordView(icon: "trophy.fill", title: "历史最佳",
-                                value: engine.accel50BestTime.map { String(format: "%.2f 秒", $0) } ?? "暂无",
-                                sub: engine.accel50BestDate.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "冲一趟 47 码就有")
-                accelRecordView(icon: "flag.checkered", title: "上一趟",
-                                value: engine.accel50LastTime.map { String(format: "%.2f 秒", $0) } ?? "暂无",
-                                sub: "已完成 \(engine.accel50RunCount) 趟")
-            }
-            HStack {
-                Text("开关开着时，冲过 35 码先记 35 成绩线、不停表，冲到 47 码停表记 50 成绩；关着只记 35。停车停稳自动待命，骑行别看手机。")
-                    .font(.caption).foregroundStyle(.white.opacity(0.55))
-                Spacer()
-                if engine.accel50BestTime != nil {
-                    Button("清除最佳") { engine.resetAccel50Best() }
-                        .font(.caption.bold())
-                        .buttonStyle(.bordered)
-                        .tint(.white.opacity(0.7))
-                }
-            }
-        }
-        .padding()
-        .racingCard()
-        .overlay {
-            if engine.accel50Enabled && engine.accelTimerState == .ready {
-                RoundedRectangle(cornerRadius: 20).stroke(Color.green.opacity(0.7), lineWidth: 2)
-            } else if engine.accel50Enabled && engine.accelTimerState == .timing {
-                RoundedRectangle(cornerRadius: 20).stroke(Racing.accent.opacity(0.8), lineWidth: 2)
-            }
-        }
-    }
 
     private var accel50DisplayTime: String {
         switch engine.accelTimerState {
@@ -1028,31 +673,6 @@ struct ContentView: View {
         }
     }
 
-    private var overspeedCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("超速提醒").font(.headline)
-            Toggle("开启超速提醒（默认关）", isOn: Binding(
-                get: { engine.overspeedEnabled },
-                set: { engine.setOverspeedEnabled($0) }
-            ))
-            .font(.subheadline)
-            HStack {
-                Text("超过").font(.subheadline)
-                Slider(value: Binding(
-                    get: { engine.overspeedLimitKmh },
-                    set: { engine.setOverspeedLimit($0) }
-                ), in: 10...60, step: 1)
-                Text("\(Int(engine.overspeedLimitKmh)) 码").font(.subheadline.bold())
-                    .frame(minWidth: 52, alignment: .trailing)
-            }
-            .disabled(!engine.overspeedEnabled)
-            .opacity(engine.overspeedEnabled ? 1 : 0.4)
-            Text("自己定多少码算超速：超过设定码数就双哔提醒 + 界面红闪，降下来自动停。设置会记住。手动油门模式虚拟车速超了也会响，方便在家试。")
-                .font(.footnote).foregroundStyle(.secondary)
-        }
-        .padding()
-        .racingCard()
-    }
 
 }
 

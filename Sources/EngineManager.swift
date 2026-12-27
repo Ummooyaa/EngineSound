@@ -225,12 +225,9 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var mode: DriveMode = .gps
     @Published var vehicle: VehicleType = .v12
     @Published var shiftEffectEnabled = false   // 换挡音效，默认关（电瓶车无换挡）
-    @Published var reverseManual = false        // 手动倒车开关（GPS 分不清倒车）
-    @Published var autoReverseDetected = false  // 加速度计疑似倒车
     @Published var motionStateText = "静止"      // 静止/起步加速/加速/减速/疑似倒车
     @Published var longitudinalAccelG: Double = 0
     @Published var forwardCalibrated = false
-    var effectiveReverse: Bool { reverseManual || autoReverseDetected }
     @Published var speedKmh: Double = 0
     @Published var rpm: Double = 0
     @Published var gear: Int = 1
@@ -340,13 +337,14 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var torchForwardEnabled = false   // Claude修：新增前进闪烁，默认关
     private var gpsSpeedKmh: Double = 0
     private var fusedSpeedKmh: Double = 0
-    private var forwardAxisX: Double = 0        // 车头方向在手机坐标系（默认手机顶部朝前 = -Y）
-    private var forwardAxisY: Double = -1
-    private var lastUserAccelX: Double = 0
-    private var lastUserAccelY: Double = 0
+    private var headingF: Double = 1            // Claude修：自动学习的车头方向(相对手机背面)
+    private var headingR: Double = 0
+    private var learnForward: Double = 0        // 供学习用的慢速滤波值
+    private var learnRight: Double = 0
+    private var vibrationLevel: Double = 0.03
+    private var bumpHoldUntil: TimeInterval = 0
+    private var refGX: Double = 0, refGY: Double = -1, refGZ: Double = 0
     private var smoothedLongAccelG: Double = 0
-    private var reverseCandidateTime: Double = 0
-    private var forwardCandidateTime: Double = 0
     private var timer: Timer?
     private var lastSpeedKmh: Double = 0
     private var lastSpeedTime = Date()
@@ -572,6 +570,11 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         if UserDefaults.standard.object(forKey: "tripStatsEnabled") != nil {
             tripStatsEnabled = UserDefaults.standard.bool(forKey: "tripStatsEnabled")
         }
+        // Claude修：记录页和超速提醒已删除，功能一律停用（不改动已保存的数据）
+        overspeedEnabled = false
+        accelTimerEnabled = false
+        accel50Enabled = false
+        tripStatsEnabled = false
         // 2.0 骑行历史恢复
         if let data = UserDefaults.standard.data(forKey: "rideHistory"),
            let decoded = try? JSONDecoder().decode([RideRecord].self, from: data) {
@@ -592,7 +595,15 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         if isRunning || isStarting { stopEngine() } else { startEngine() }
     }
 
+    var isStoppingNow: Bool { stopDecay }   // Claude修：给界面判断“正在熄火”
+
     func startEngine() {
+        // Claude修：熄火淡出中再点火，直接重新启动
+        if stopDecay {
+            stopDecay = false
+            isRunning = false
+            timer?.invalidate()
+        }
         guard !isRunning && !isStarting else { return }
         // 2.4.4 不强制解除仿真静音：选中仿真时点火由调用方保持静音
         // 并恢复仿真播放，选中原车型时调用方先解除静音。
@@ -637,6 +648,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         finishTrip()
         isStarting = false
         stopDecay = true
+        manualThrottle = 0   // Claude修：熄火后手动油门归零
         renderStopping = true
         isOverspeed = false
         if accelTimerState == .timing {
@@ -668,27 +680,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         UserDefaults.standard.set(v.rawValue, forKey: "vehicle")
     }
 
-    /// 校准车头方向：校准时请保持手机顶部朝车头，或在起步加速瞬间点（用当前加速度方向）。
-    func calibrateForward() {
-        let mag = hypot(lastUserAccelX, lastUserAccelY)
-        if mag > 0.03 {
-            forwardAxisX = lastUserAccelX / mag
-            forwardAxisY = lastUserAccelY / mag
-        } else {
-            forwardAxisX = 0; forwardAxisY = -1   // 手机顶部朝车头
-        }
-        forwardCalibrated = true
-    }
 
-    func setReverseManual(_ on: Bool) {
-        reverseManual = on
-        renderVolume = volume
-        if !on { autoReverseDetected = false }
-        if on && accelTimerState == .timing {
-            cancelAccelerationRun(reason: "倒车，本次计时作废")
-        }
-        // 2.4.5：倒车提示音已删，倒车只剩状态/作废计时，不再出声
-    }
 
     func setOverspeedEnabled(_ on: Bool) {
         overspeedEnabled = on
@@ -733,7 +725,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             // 按下即快速起音；汽笛是气喇叭，起音稍缓模拟气压建立
             renderHornAttackCoeff = hornStyle == .siren ? 0.003 : 0.006
             auxAudioStopWork?.cancel()
-            startAudio()
+            // Claude修（喇叭）：引擎已在出声时不再重新配置音频会话，避免按喇叭瞬间打断正在播的声音。
+            if !audioEngine.isRunning { startAudio() }
             renderRunning = true
         } else {
             let held = hornPressDate.map { Date().timeIntervalSince($0) } ?? 0.3
@@ -864,16 +857,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             return
         }
         guard isRunning else { return }
-        if effectiveReverse {
-            if accelTimerState == .timing {
-                cancelAccelerationRun(reason: "倒车，本次计时作废")
-            } else if accelTimerState == .ready {
-                accelTimerState = .idle
-                accelStatusText = "倒车中，停车停稳后重新待命"
-            }
-            return
-        }
-
         switch accelTimerState {
         case .idle, .finished:
             // 停车停稳 0.5 秒自动待命；GPS 精度太差不待命，防室内漂移误触发
@@ -1132,7 +1115,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         auxAudioStopWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.isRunning, !self.isStarting,
-                  !self.isHornPressed, self.turnSignal == .off, !self.reverseManual else { return }
+                  !self.isHornPressed, self.turnSignal == .off else { return }
             self.renderRunning = false
             self.stopAudio()
         }
@@ -1232,21 +1215,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         ], atTime: CHHapticTimeImmediate)
     }
 
-    /// 闪光灯倒车闪烁：与哔哔同步（0.6s 周期亮 0.18s），可选默认关。
-    private func updateTorch() {
-        let shouldBlink = torchReverseEnabled && effectiveReverse && isRunning
-        // Claude修：前进且车速超过 2 码时慢闪
-        let forwardBlink = torchForwardEnabled && !effectiveReverse && isRunning && speedKmh > 2
-        if shouldBlink {
-            let cycle = Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 0.6)
-            setTorch(cycle < 0.18)
-        } else if forwardBlink {
-            let cycle = Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 1.0)
-            setTorch(cycle < 0.20)
-        } else if torchOn {
-            setTorch(false)
-        }
-    }
 
     private func setTorch(_ on: Bool) {
         guard torchOn != on,
@@ -1267,27 +1235,70 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             motionStateText = "本机无加速度计"
             return
         }
+        forwardCalibrated = true   // Claude修：自动定向，不再需要手动校准
+        smoothedLongAccelG = 0
         motionManager.deviceMotionUpdateInterval = 0.01   // Claude修：100Hz，更跟车
         motionManager.startDeviceMotionUpdates(to: .main) { [weak self] data, _ in
             guard let self, let data else { return }
-            // userAcceleration 已扣除重力，单位 g；取水平面分量投影到车头方向
-            let ax = data.userAcceleration.x
-            let ay = data.userAcceleration.y
-            self.lastUserAccelX = ax
-            self.lastUserAccelY = ay
-            let longG = ax * self.forwardAxisX + ay * self.forwardAxisY
-            self.smoothedLongAccelG = self.smoothedLongAccelG * 0.85 + longG * 0.15   // Claude修：100Hz 下约 60ms 平滑，压住车把抖动
-            // Claude修（流畅度）：这里不直接发布给界面，改到 fuseMotion 里按 20Hz 发布
+            // Claude修：原来只读屏幕平面的 x/y，手机竖装时前后加速度在 z 轴，基本读不到。
+            // 现在用重力方向找出水平面，默认“屏幕朝骑手、背面朝车头”，再靠 GPS 加减速自动校正方向。
+            self.processMotion(data)
             self.applyMotionLead()   // Claude修（跟车）：每次读数直接修正声音
-            // 陀螺仪/姿态：重力向量算压弯倾斜角（手机竖装支架，顶部朝上）
-            // 直立时重力 (0,-1)；右倾时 gx 变负，故取负号使正=右倾
-            let g = data.gravity
-            let lean = -atan2(g.x, -g.y) * 180 / .pi
-            // 结合绕车头轴角速度，压弯动作更跟手
-            let leanRate = data.rotationRate.z * 180 / .pi
-            self.smoothedLean = self.smoothedLean * 0.8 + (lean + leanRate * 0.04) * 0.2
-            // Claude修：左右倾卡片已删除，不再发布倾角（避免无用的界面刷新）
         }
+    }
+
+    // Claude修：把加速度换算成“前进方向”的加速度，过滤过坎颠簸和手机被拿动。
+    private func processMotion(_ data: CMDeviceMotion) {
+        let g = data.gravity
+        let u = data.userAcceleration
+        let now = data.timestamp
+        // 水平前方 = 手机背面方向(0,0,-1) 去掉重力分量；手机接近平放时改用手机顶部
+        var fx: Double = g.z * g.x
+        var fy: Double = g.z * g.y
+        var fz: Double = -1 + g.z * g.z
+        var n: Double = (fx * fx + fy * fy + fz * fz).squareRoot()
+        if n < 0.3 {
+            fx = -g.y * g.x
+            fy = 1 - g.y * g.y
+            fz = -g.y * g.z
+            n = (fx * fx + fy * fy + fz * fz).squareRoot()
+        }
+        guard n > 0.001 else { return }
+        fx /= n; fy /= n; fz /= n
+        let rx: Double = g.y * fz - g.z * fy
+        let ry: Double = g.z * fx - g.x * fz
+        let rz: Double = g.x * fy - g.y * fx
+        // iOS 的 userAcceleration 取负号才是运动方向（方向若相反，GPS 学习会自动翻过来）
+        let hf: Double = -(u.x * fx + u.y * fy + u.z * fz)
+        let hr: Double = -(u.x * rx + u.y * ry + u.z * rz)
+        let vertical: Double = u.x * g.x + u.y * g.y + u.z * g.z
+
+        // 颠簸门槛随路况自动调整
+        vibrationLevel += (abs(vertical) - vibrationLevel) * 0.005
+        let limit: Double = max(0.18, vibrationLevel * 3.5)
+        let rot = data.rotationRate
+        let spin: Double = (rot.x * rot.x + rot.y * rot.y + rot.z * rot.z).squareRoot()
+        if abs(vertical) > limit || spin > 2.5 { bumpHoldUntil = now + 0.4 }
+
+        // 手机被拿下来/松动：重力方向和最近几秒差得太多时停用
+        refGX += (g.x - refGX) * 0.004
+        refGY += (g.y - refGY) * 0.004
+        refGZ += (g.z - refGZ) * 0.004
+        let refN: Double = max(0.001, (refGX * refGX + refGY * refGY + refGZ * refGZ).squareRoot())
+        let same: Double = (g.x * refGX + g.y * refGY + g.z * refGZ) / refN
+        if same < 0.82 {                          // 偏差超过约 35 度
+            smoothedLongAccelG = 0
+            learnForward = 0; learnRight = 0
+            return
+        }
+        if now < bumpHoldUntil {                  // 颠簸期间保持原值并慢慢归零
+            smoothedLongAccelG *= 0.99
+            return
+        }
+        learnForward += (hf - learnForward) * 0.012
+        learnRight += (hr - learnRight) * 0.012
+        let along: Double = max(-0.6, min(0.6, hf * headingF + hr * headingR))
+        smoothedLongAccelG += (along - smoothedLongAccelG) * 0.2
     }
 
     // Claude修（跟车）：用加速度提前约 0.3 秒推高/压低转速和油门。只改声音，不改界面车速。
@@ -1296,7 +1307,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         var lead: Double = 0
         var throttleLead: Double = 0
         // 2.4.4 GPS 死区内（≤10 码）不给提前量，怠速就是怠速。
-        if mode == .gps && isRunning && !stopDecay && forwardCalibrated && !effectiveReverse
+        if mode == .gps && isRunning && !stopDecay && forwardCalibrated
             && !SoundSettings.shared.inGPSDeadZone(speedKmh: speedKmh) {
             let g: Double = smoothedLongAccelG
             let mag: Double = max(0, abs(g) - 0.04)
@@ -1328,39 +1339,26 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 predicted = max(0, gpsSpeedKmh + accelKmhPerSec * age)
             }
             fusedSpeedKmh += (predicted - fusedSpeedKmh) * 0.6
-            // 行驶加速时自动学习车头方向
-            let mag = hypot(lastUserAccelX, lastUserAccelY)
-            if smoothedAccel > 1.5 && mag > 0.05 {
-                forwardAxisX = forwardAxisX * 0.9 + (lastUserAccelX / mag) * 0.1
-                forwardAxisY = forwardAxisY * 0.9 + (lastUserAccelY / mag) * 0.1
-                let n = max(0.001, hypot(forwardAxisX, forwardAxisY))
-                forwardAxisX /= n; forwardAxisY /= n
-                forwardCalibrated = true
+            // Claude修：GPS 明显加减速时，对照手机读到的水平方向，自动校正车头方向
+            let hm: Double = (learnForward * learnForward + learnRight * learnRight).squareRoot()
+            if abs(smoothedAccel) > 1.5 && hm > 0.02 && Date().timeIntervalSince(lastSpeedTime) < 1.5 {
+                let sign: Double = smoothedAccel > 0 ? 1 : -1
+                headingF += (sign * learnForward / hm - headingF) * 0.03
+                headingR += (sign * learnRight / hm - headingR) * 0.03
+                let len: Double = max(0.001, (headingF * headingF + headingR * headingR).squareRoot())
+                headingF /= len; headingR /= len
             }
         } else {
             // 低速段 GPS 不灵，积分加速度估速（倒车时速度大小同样增长）
-            fusedSpeedKmh = min(max(fullSpeedKmh, SoundSettings.shared.speedCap), max(0, fusedSpeedKmh + abs(accelKmhPerSec) * dt * (abs(smoothedLongAccelG) > 0.02 ? 1 : 0)))
+            fusedSpeedKmh = min(max(fullSpeedKmh, SoundSettings.shared.speedCap), max(0, fusedSpeedKmh + accelKmhPerSec * dt * (abs(smoothedLongAccelG) > 0.02 ? 1 : 0)))
             if gpsGood { fusedSpeedKmh += (gpsSpeedKmh - fusedSpeedKmh) * 0.12 }
             if abs(smoothedLongAccelG) < 0.015 { fusedSpeedKmh *= 0.92 }   // 无加速度时衰减防漂移
         }
         if mode == .gps { speedKmh = fusedSpeedKmh }
 
-        // 状态识别
+        // 状态识别（Claude修：倒车判断整个删除，一律按前进）
         let a = smoothedLongAccelG
-        let nearStop = fusedSpeedKmh < 2.5 && gpsSpeedKmh < 3
-        if nearStop && a < -0.035 {
-            reverseCandidateTime += dt; forwardCandidateTime = 0
-            if reverseCandidateTime > 0.5 { autoReverseDetected = true }
-        } else if nearStop && a > 0.035 {
-            forwardCandidateTime += dt; reverseCandidateTime = 0
-            if forwardCandidateTime > 0.5 { autoReverseDetected = false }
-        } else {
-            reverseCandidateTime = max(0, reverseCandidateTime - dt)
-            forwardCandidateTime = max(0, forwardCandidateTime - dt)
-        }
-        if effectiveReverse {
-            motionStateText = reverseManual ? "倒车（手动）" : "疑似倒车"
-        } else if nearStop && a > 0.035 {
+        if fusedSpeedKmh < 2.5 && a > 0.035 {
             motionStateText = "起步加速"
         } else if fusedSpeedKmh > 3 && a > 0.03 {
             motionStateText = "加速"
@@ -1461,8 +1459,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 warmthAtStop = 1 - coldFactor
                 lastStopDate = Date()
                 isColdStart = false
-                if isHornPressed || turnSignal != .off || reverseManual {
-                    renderRunning = true   // 喇叭/转向灯/倒车辅助音频继续
+                if isHornPressed || turnSignal != .off {
+                    renderRunning = true   // 喇叭/转向灯辅助音频继续
                 } else {
                     stopAudio()
                 }
@@ -1473,7 +1471,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 locationManager.stopUpdatingHeading()
                 motionManager.stopDeviceMotionUpdates()
                 altimeter.stopRelativeAltitudeUpdates()
-                autoReverseDetected = false
                 motionStateText = "静止"
             }
             syncRender()
@@ -1494,21 +1491,13 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         }
         fuseMotion(dt: 0.05)
         if mode == .gps { updateFromGPS() } else { updateFromManual() }
-        if effectiveReverse {
-            // 倒车：低速声浪封顶 + 哔哔提示音（渲染层）
-            throttle = min(throttle, 0.25)
-            let cap = effectiveIdleRPM + (vehicle.redlineRPM - effectiveIdleRPM) * 0.18
-            if rpm > cap { rpm += (cap - rpm) * 0.4 }
-        }
-
         // 1.9 加速计时：起步自动开始，冲到 35 码自动停表记成绩
         updateAccelerationTimer(now: now)
 
         // 自定义超速提醒：超设定码数哔声 + 界面红闪（手动模式虚拟车速同样触发，方便在家演示）
-        isOverspeed = overspeedEnabled && speedKmh > overspeedLimitKmh && !effectiveReverse
+        isOverspeed = overspeedEnabled && speedKmh > overspeedLimitKmh
 
         updateHaptics()
-        updateTorch()
         syncRender()
     }
 
@@ -1550,7 +1539,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         let idle = effectiveIdleRPM
         let redline = effectiveRedlineRPM(idle: idle)
         var targetRPM: Double
-        if shiftEffectEnabled && !effectiveReverse {
+        if shiftEffectEnabled {
             // 可选换挡音效：5 个虚拟挡位区间（按速度上限均分），区间内爬升、跨区间掉转
             let band = min(4, Int(ratio * 5))
             gear = band + 1
@@ -2180,12 +2169,10 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 self.hornGainSmooth += ((hornOn ? 1.0 : 0.0) - self.hornGainSmooth) * hornCoeff
                 // Claude修：小汽车保持原代码和原链路；其他风格单独合成，最后混入。
                 var hornOut: Double = 0
-                var hornDuck: Double = 1
                 let style = self.renderHornStyle
                 if self.hornGainSmooth <= 0.001 { self.hornTime = 0 }
                 if self.hornGainSmooth > 0.001 {
                     hornOut = self.styledHorn(style, sampleRate: sampleRate) * max(vol, 0.35) * self.hornGainSmooth
-                    hornDuck = 1 - 0.65 * self.hornGainSmooth
                 }
                 // 转向灯继电器哒哒：约 85 次/分钟，每周期两声（接通 tick / 断开 tock，音高略不同）
                 var signalOut: Double = 0   // Claude修：转向灯单独混入，不再被低通和引擎声盖住
@@ -2267,14 +2254,20 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                         // 过同一条限幅曲线再相加，最后只留一道 0.9 以上才动的
                         // 安全天花板。单独听引擎或单独按喇叭与旧版逐样本一致，
                         // 声浪合成代码一根毛没动。
-                        let bodyLoud: Double = body * hornDuck * alertDuck * 1.2 * self.boostSmooth
-                        let hornLoud: Double = (hornOut + signalOut) * 1.2 * self.boostSmooth
+                        // Claude修（喇叭）：原来引擎和喇叭各自顶到限幅后直接相加，总和远超上限被硬压，
+                        // 声音发破。现在按喇叭时引擎在限幅“之后”压到约 1/4，给喇叭让出位置；不按时和原来一样。
+                        let bodyLoud: Double = body * alertDuck * 1.2 * self.boostSmooth
+                        let hornBoost: Double = min(1.2, self.boostSmooth)
+                        let hornLoud: Double = hornOut * 1.2 * hornBoost
+                        let signalLoud: Double = signalOut * 1.2 * self.boostSmooth
                         func softLimit(_ x: Double) -> Double {
                             let m = abs(x)
                             let l = m <= 0.7 ? m : 0.7 + 0.27 * tanh((m - 0.7) / 0.27)
                             return x < 0 ? -l : l
                         }
-                        var mixed: Double = softLimit(bodyLoud) + softLimit(hornLoud)
+                        let engineDuck: Double = 1 - 0.75 * self.hornGainSmooth
+                        var mixed: Double = softLimit(bodyLoud) * engineDuck
+                        mixed += softLimit(hornLoud) * 0.9 + softLimit(signalLoud)
                         let mixMag: Double = abs(mixed)
                         if mixMag > 0.9 {
                             mixed = (mixed < 0 ? -1 : 1) * (0.9 + 0.07 * tanh((mixMag - 0.9) / 0.07))
