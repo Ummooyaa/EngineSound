@@ -26,6 +26,10 @@ struct ContentView: View {
     @State private var overspeedFlash = false
     @State private var selfTest: Double = 0   // Claude修：仪表自检动画
     @State private var simAudioExpanded = true   // 「模拟音频」卡片默认展开
+    // 2.4.5 声浪轮换：随机/顺序，每 5 分钟换一种；警笛和喷气不参与。
+    @State private var rotationMode: RotationMode = .off
+    @State private var rotationLastSwitch = Date()
+    enum RotationMode { case off, random, sequential }
 
     /// 界面徽标直接读 IPA 的真实版本（Info.plist），和侧载页显示永远一致，不再写死。
     private var appVersionText: String {
@@ -55,6 +59,56 @@ struct ContentView: View {
         if wasSimPlaying && !engine.isRunning && !engine.isStarting {
             engine.startEngine()
         }
+    }
+
+    /// 2.4.5 轮换池：模拟音频只留 V12/柴油（警笛、喷气排除）+ 全部开源仿真。
+    private enum RotationItem { case original(VehicleType), sim(OpenSimSpec) }
+    private var rotationPool: [RotationItem] {
+        [.original(.v12), .original(.truckDiesel)]
+            + OpenSimGroup.allCases.flatMap { OpenSimCatalog.specs(for: $0) }.map { .sim($0) }
+    }
+    private var rotationCurrentIndex: Int? {
+        rotationPool.firstIndex { item in
+            switch item {
+            case .original(let v): return sim.selectedId == nil && engine.vehicle == v
+            case .sim(let spec): return sim.selectedId == spec.id
+            }
+        }
+    }
+    private func applyRotationItem(_ item: RotationItem) {
+        switch item {
+        case .original(let v):
+            selectOriginal(v)
+        case .sim(let spec):
+            sim.select(spec)
+            engine.setSimMuted(true)
+            if !engine.isRunning && !engine.isStarting { engine.startEngine() }
+            if sim.playingId != spec.id { sim.play(spec) }
+        }
+        rotationLastSwitch = Date()
+    }
+    private func rotationTick() {
+        guard rotationMode != .off, engine.isRunning || engine.isStarting,
+              Date().timeIntervalSince(rotationLastSwitch) >= 300 else { return }
+        let pool = rotationPool
+        guard pool.count > 1 else { return }
+        let current = rotationCurrentIndex
+        let next: Int
+        switch rotationMode {
+        case .sequential:
+            next = ((current ?? -1) + 1) % pool.count
+        case .random:
+            var pick = Int.random(in: 0..<pool.count)
+            if pick == current { pick = (pick + 1) % pool.count }
+            next = pick
+        case .off:
+            return
+        }
+        applyRotationItem(pool[next])
+    }
+    private func setRotation(_ mode: RotationMode) {
+        rotationMode = rotationMode == mode ? .off : mode
+        rotationLastSwitch = Date()
     }
 
     /// 2.4.4 点火/熄火统一入口，按当前选择恢复：
@@ -118,6 +172,9 @@ struct ContentView: View {
         }
         .preferredColorScheme(.dark)
         .tint(Racing.accent)
+        .onReceive(Timer.publish(every: 10, on: .main, in: .common).autoconnect()) { _ in
+            rotationTick()
+        }
     }
 
     private func page<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -641,7 +698,23 @@ struct ContentView: View {
         }
     }
 
-    // 「模拟音频」卡片：5 个车型胶囊（自适应网格，短名一排三个、长名一排两个）+ 手动油门
+    private func rotationButton(title: String, icon: String, mode: RotationMode) -> some View {
+        let on = rotationMode == mode
+        return Button { setRotation(mode) } label: {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                Text(title).font(.subheadline.bold())
+            }
+            .foregroundStyle(on ? .black : .white)
+            .frame(maxWidth: .infinity).frame(height: 40)
+            .background(on ? Racing.accent : Color.white.opacity(0.09), in: Capsule())
+            .overlay(Capsule().stroke(Racing.accent.opacity(0.45), lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // 「模拟音频」卡片：车型胶囊（自适应网格，短名一排三个、长名一排两个）+ 手动油门
     private var simAudioCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             Button {
@@ -661,6 +734,17 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             if simAudioExpanded {
+                // 2.4.5 轮换按钮：点开后每 5 分钟自动换一种声浪（警笛/喷气不参与），再点关
+                HStack(spacing: 10) {
+                    rotationButton(title: "随机轮换", icon: "shuffle", mode: .random)
+                    rotationButton(title: "顺序轮换", icon: "arrow.right.circle", mode: .sequential)
+                }
+                if rotationMode != .off {
+                    Text(rotationMode == .random
+                         ? "随机轮换中：点火播放时每 5 分钟随机换一种，警笛和喷气不参与。再点一次关闭。"
+                         : "顺序轮换中：点火播放时每 5 分钟按列表换下一种，警笛和喷气不参与。再点一次关闭。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 10)], spacing: 10) {
                     ForEach(VehicleType.allCases) { v in
                         // 2.4.4 高亮 = 当前选中：选了仿真时原车型不高亮
@@ -851,14 +935,14 @@ struct ContentView: View {
         .racingCard()
     }
 
-    /// 2.4.0 0~50 码加速：单独卡片、胶囊开关。与 0~35 共用一趟计时，
+    /// 2.4.0 0~47 码加速：单独卡片、胶囊开关。与 0~35 共用一趟计时，
     /// 冲过 35 先记 35 成绩线，再冲到 50 记 50 成绩。
     private var accel50Card: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
                 Image(systemName: "timer")
                     .font(.title3.bold()).foregroundStyle(Racing.accent)
-                Text("加速计时 · 0~50 码").font(.headline).foregroundStyle(.white)
+                Text("加速计时 · 0~47 码").font(.headline).foregroundStyle(.white)
                 if engine.accel50IsNewBest && engine.accelTimerState == .finished {
                     Text("新纪录")
                         .font(.caption.bold()).foregroundStyle(.black)
@@ -892,7 +976,7 @@ struct ContentView: View {
                     Capsule()
                         .fill(LinearGradient(colors: [Racing.accent, Racing.accent2],
                                              startPoint: .leading, endPoint: .trailing))
-                        .frame(width: geo.size.width * CGFloat(min(1, max(0, engine.speedKmh / 50))), height: 10)
+                        .frame(width: geo.size.width * CGFloat(min(1, max(0, engine.speedKmh / 47))), height: 10)
                 }
             }
             .frame(height: 10)
@@ -905,13 +989,13 @@ struct ContentView: View {
             HStack(spacing: 12) {
                 accelRecordView(icon: "trophy.fill", title: "历史最佳",
                                 value: engine.accel50BestTime.map { String(format: "%.2f 秒", $0) } ?? "暂无",
-                                sub: engine.accel50BestDate.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "冲一趟 50 码就有")
+                                sub: engine.accel50BestDate.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "冲一趟 47 码就有")
                 accelRecordView(icon: "flag.checkered", title: "上一趟",
                                 value: engine.accel50LastTime.map { String(format: "%.2f 秒", $0) } ?? "暂无",
                                 sub: "已完成 \(engine.accel50RunCount) 趟")
             }
             HStack {
-                Text("开关开着时，冲过 35 码先记 35 成绩线、不停表，冲到 50 码停表记 50 成绩；关着只记 35。停车停稳自动待命，骑行别看手机。")
+                Text("开关开着时，冲过 35 码先记 35 成绩线、不停表，冲到 47 码停表记 50 成绩；关着只记 35。停车停稳自动待命，骑行别看手机。")
                     .font(.caption).foregroundStyle(.white.opacity(0.55))
                 Spacer()
                 if engine.accel50BestTime != nil {

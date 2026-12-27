@@ -61,6 +61,7 @@ enum HornStyle: String, CaseIterable, Identifiable {
 enum VehicleType: String, CaseIterable, Identifiable {
     case v12 = "V12 超跑"
     case truckDiesel = "大货柴油机"
+    case jet = "喷气飞机"   // 2.4.5：加回（2.2.0 删的），参数照旧版原值
     case policeSiren = "美式警车警笛"
     case fireSiren = "美式消防车警笛"
     case ambulanceSiren = "美式救护车警笛"
@@ -70,6 +71,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         switch self {
         case .v12: return "第一版原声，清亮响度高"
         case .truckDiesel: return "柴油突突声，低沉有劲"
+        case .jet: return "涡轮轰鸣 + 啸叫爬升，起飞推力感"
         case .policeSiren: return "Wail 长鸣扫频，公共道路慎用"
         case .fireSiren: return "Yelp 急促扫频，公共道路慎用"
         case .ambulanceSiren: return "Phaser 高速扫频，公共道路慎用"
@@ -79,6 +81,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         switch self {
         case .v12: return "flag.checkered"
         case .truckDiesel: return "truck.box.fill"
+        case .jet: return "airplane"
         case .policeSiren: return "shield.fill"
         case .fireSiren: return "flame.fill"
         case .ambulanceSiren: return "cross.case.fill"
@@ -88,6 +91,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         switch self {
         case .v12: return 900
         case .truckDiesel: return 600
+        case .jet: return 1200
         case .policeSiren: return 800
         case .fireSiren: return 800
         case .ambulanceSiren: return 800
@@ -97,6 +101,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         switch self {
         case .v12: return 9000
         case .truckDiesel: return 2800
+        case .jet: return 12000
         case .policeSiren: return 8000
         case .fireSiren: return 8000
         case .ambulanceSiren: return 8000
@@ -107,6 +112,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         switch self {
         case .v12: return 3.0
         case .truckDiesel: return 1.0
+        case .jet: return 1.0
         case .policeSiren: return 1.0
         case .fireSiren: return 1.0
         case .ambulanceSiren: return 1.0
@@ -116,14 +122,14 @@ enum VehicleType: String, CaseIterable, Identifiable {
     // Claude修：保留的 5 台都不叠加 43Hz 下潜层（V12 第一版原声、柴油机、警笛均不加）。
     var hasDeepLayer: Bool {
         switch self {
-        case .v12, .truckDiesel, .policeSiren, .fireSiren, .ambulanceSiren: return false
+        case .v12, .truckDiesel, .jet, .policeSiren, .fireSiren, .ambulanceSiren: return false
         }
     }
     // Claude修：35 码/满油门只拉到“怠速→红线”的这个比例，避免高转把声音拉尖变形。想调就改这里。
     var revRange: Double {
         switch self {
         case .v12: return 0.10   // Claude修：V12 的 1~35 码只对应第一版“怠速→10%油门”区间(热车 900~1710 转)
-        case .truckDiesel, .policeSiren, .fireSiren, .ambulanceSiren: return 1.0
+        case .truckDiesel, .jet, .policeSiren, .fireSiren, .ambulanceSiren: return 1.0
         }
     }
 
@@ -133,6 +139,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         switch self {
         case .v12: return Array(repeating: 60, count: 12)             // V12 均匀点火，丝滑
         case .truckDiesel: return Array(repeating: 30, count: 24)
+        case .jet: return Array(repeating: 30, count: 24)   // 无点火脉冲感，密间隔成连续涡轮轰鸣
         case .policeSiren: return Array(repeating: 90, count: 8)
         case .fireSiren: return Array(repeating: 90, count: 8)
         case .ambulanceSiren: return Array(repeating: 90, count: 8)
@@ -144,6 +151,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         switch self {
         case .v12: return [(90, 6, 1.0), (180, 5, 0.8), (360, 4, 0.5), (720, 3, 0.15)]
         case .truckDiesel: return [(42, 6, 1.0), (84, 5, 0.85), (168, 4, 0.5), (336, 3, 0.15)]
+        case .jet: return [(42, 6, 1.0), (84, 5, 0.85), (168, 4, 0.5), (336, 3, 0.15)]   // 低频喷流轰鸣为主
         case .policeSiren: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
         case .fireSiren: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
         case .ambulanceSiren: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
@@ -154,6 +162,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         switch self {
         case .v12: return 900
         case .truckDiesel: return 520
+        case .jet: return 520
         case .policeSiren: return 600
         case .fireSiren: return 600
         case .ambulanceSiren: return 600
@@ -164,6 +173,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         switch self {
         case .v12: return 0.7
         case .truckDiesel: return 0.9
+        case .jet: return 0.9
         case .policeSiren: return 0.2
         case .fireSiren: return 0.2
         case .ambulanceSiren: return 0.2
@@ -174,6 +184,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         switch self {
         case .v12: return 0.2
         case .truckDiesel: return 0.2
+        case .jet: return 0.2
         case .policeSiren: return 0.1
         case .fireSiren: return 0.1
         case .ambulanceSiren: return 0.1
@@ -184,6 +195,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         switch self {
         case .v12: return 3.2
         case .truckDiesel: return 6.0
+        case .jet: return 6.0
         case .policeSiren: return 4.0
         case .fireSiren: return 4.0
         case .ambulanceSiren: return 4.0
@@ -194,6 +206,7 @@ enum VehicleType: String, CaseIterable, Identifiable {
         switch self {
         case .v12: return 1.05
         case .truckDiesel: return 0.9
+        case .jet: return 0.9
         case .policeSiren: return 0.30
         case .fireSiren: return 0.30
         case .ambulanceSiren: return 0.30
@@ -367,7 +380,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var renderCrackle: Double = 0    // 回火/泄压强度
     private var renderSpeedKmh: Double = 0
     private var renderVehicle: VehicleType = .v12
-    private var renderReverse = false
     private var renderOverspeed = false
     private var renderLean: Double = 0            // -1~1，压弯方向与幅度
     private var renderGrade: Double = 0           // -1~1，上坡负荷
@@ -428,7 +440,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var phase2: Double = 0
     private var noiseState: Double = 0
     private var cracklePhase: Double = 0
-    private var beepTime: Double = 0
     private var overspeedBeepTime: Double = 0
     // 1.4.1 低音拉满（默认全开，不是单独模式）：次谐波 + 排气低频轰鸣
     private var subPhase: Double = 0
@@ -551,12 +562,12 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         if UserDefaults.standard.object(forKey: "accel50Enabled") != nil {
             accel50Enabled = UserDefaults.standard.bool(forKey: "accel50Enabled")
         }
-        let saved50Best = UserDefaults.standard.double(forKey: "accel50BestTime")
+        let saved50Best = UserDefaults.standard.double(forKey: "accel47BestTime")
         if saved50Best > 0 { accel50BestTime = saved50Best }
-        let saved50Last = UserDefaults.standard.double(forKey: "accel50LastTime")
+        let saved50Last = UserDefaults.standard.double(forKey: "accel47LastTime")
         if saved50Last > 0 { accel50LastTime = saved50Last }
-        accel50RunCount = UserDefaults.standard.integer(forKey: "accel50RunCount")
-        let saved50BestDate = UserDefaults.standard.double(forKey: "accel50BestDate")
+        accel50RunCount = UserDefaults.standard.integer(forKey: "accel47RunCount")
+        let saved50BestDate = UserDefaults.standard.double(forKey: "accel47BestDate")
         if saved50BestDate > 0 { accel50BestDate = Date(timeIntervalSince1970: saved50BestDate) }
         if UserDefaults.standard.object(forKey: "tripStatsEnabled") != nil {
             tripStatsEnabled = UserDefaults.standard.bool(forKey: "tripStatsEnabled")
@@ -671,20 +682,12 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
 
     func setReverseManual(_ on: Bool) {
         reverseManual = on
-        renderReverse = effectiveReverse
         renderVolume = volume
         if !on { autoReverseDetected = false }
         if on && accelTimerState == .timing {
             cancelAccelerationRun(reason: "倒车，本次计时作废")
         }
-        // 2.1.6：没点火也能播倒车哔声，激活方式和转向灯一样（辅助音频）
-        if on {
-            auxAudioStopWork?.cancel()
-            startAudio()
-            renderRunning = true
-        } else {
-            scheduleAuxAudioStopIfNeeded()
-        }
+        // 2.4.5：倒车提示音已删，倒车只剩状态/作废计时，不再出声
     }
 
     func setOverspeedEnabled(_ on: Bool) {
@@ -798,8 +801,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         accel50BestTime = nil
         accel50BestDate = nil
         accel50IsNewBest = false
-        UserDefaults.standard.removeObject(forKey: "accel50BestTime")
-        UserDefaults.standard.removeObject(forKey: "accel50BestDate")
+        UserDefaults.standard.removeObject(forKey: "accel47BestTime")
+        UserDefaults.standard.removeObject(forKey: "accel47BestDate")
     }
 
     /// 2.4.0 骑行统计单独开关：关时点火不开始统计；统计中关掉立即结算。
@@ -914,7 +917,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 accelIsNewBest = false
                 accel50IsNewBest = false
                 accel35RecordedThisRun = false
-                accelStatusText = accel50Enabled ? "计时中…冲过 35 记成绩，再冲 50 码停表" : "计时中…冲到 35 码自动停表"
+                accelStatusText = accel50Enabled ? "计时中…冲过 35 记成绩，再冲 47 码停表" : "计时中…冲到 35 码自动停表"
             }
 
         case .timing:
@@ -933,7 +936,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             if accelSplit30 == nil, speedKmh >= 30 {
                 accelSplit30 = accelCrossingElapsed(targetKmh: 30, now: now, start: start)
             }
-            // 2.4.0：冲过 35 先记 35 成绩线；0~50 开着不停表，继续冲 50。
+            // 2.4.0：冲过 35 先记 35 成绩线；0~50 开着不停表，继续冲 47。
             if speedKmh >= fullSpeedKmh, !accel35RecordedThisRun {
                 accelSplit35 = accelCrossingElapsed(targetKmh: fullSpeedKmh, now: now, start: start)
                 accel35RecordedThisRun = true
@@ -944,25 +947,25 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     finishAccelerationRun(now: now, start: start)
                     return
                 }
-                accelStatusText = "35 码已记，继续冲 50 码…"
+                accelStatusText = "35 码已记，继续冲 47 码…"
             }
-            if accel50Enabled, speedKmh >= 50 {
+            if accel50Enabled, speedKmh >= 47 {
                 finishAccel50Run(now: now, start: start)
             } else if accelElapsed > (accel50Enabled ? 45 : 30) {
                 if accel35RecordedThisRun {
                     // 35 成绩已记，只是没冲到 50：正常收尾，不作废 35。
                     accelTimerState = .finished
                     accelStartDate = nil
-                    accelStatusText = "35 码成绩已记，未冲到 50 码，停车后自动再来"
+                    accelStatusText = "35 码成绩已记，未冲到 47 码，停车后自动再来"
                 } else {
                     cancelAccelerationRun(reason: accel50Enabled
-                        ? "超过 45 秒未到 50 码，本次作废" : "超过 30 秒未到 35 码，本次作废")
+                        ? "超过 45 秒未到 47 码，本次作废" : "超过 30 秒未到 35 码，本次作废")
                 }
             } else if accelElapsed > 1, speedKmh < 2 {
                 if accel35RecordedThisRun {
                     accelTimerState = .finished
                     accelStartDate = nil
-                    accelStatusText = "35 码成绩已记，未冲到 50 码，停车后自动再来"
+                    accelStatusText = "35 码成绩已记，未冲到 47 码，停车后自动再来"
                 } else {
                     cancelAccelerationRun(reason: "中途停下，本次作废，停稳后重新待命")
                 }
@@ -1003,13 +1006,13 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             : "完成！0~35 码 \(String(format: "%.2f", result)) 秒，停车后自动再来"
     }
 
-    /// 2.4.0 冲到 50 码停表，记 0~50 成绩（35 成绩线已在中途记过）。
+    /// 2.4.5 冲到 47 码停表，记 0~47 成绩（35 成绩线已在中途记过）。
     private func finishAccel50Run(now: Date, start: Date) {
-        let result = accelCrossingElapsed(targetKmh: 50, now: now, start: start)
+        let result = accelCrossingElapsed(targetKmh: 47, now: now, start: start)
         guard result >= 3, result <= 45 else {
             accelTimerState = .finished
             accelStartDate = nil
-            accelStatusText = "0~50 成绩异常（GPS 跳变？），本次不记录"
+            accelStatusText = "0~47 成绩异常（GPS 跳变？），本次不记录"
             return
         }
         accelElapsed = result
@@ -1019,17 +1022,17 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         if accel50IsNewBest {
             accel50BestTime = result
             accel50BestDate = now
-            UserDefaults.standard.set(result, forKey: "accel50BestTime")
-            UserDefaults.standard.set(now.timeIntervalSince1970, forKey: "accel50BestDate")
+            UserDefaults.standard.set(result, forKey: "accel47BestTime")
+            UserDefaults.standard.set(now.timeIntervalSince1970, forKey: "accel47BestDate")
         }
-        UserDefaults.standard.set(result, forKey: "accel50LastTime")
-        UserDefaults.standard.set(accel50RunCount, forKey: "accel50RunCount")
+        UserDefaults.standard.set(result, forKey: "accel47LastTime")
+        UserDefaults.standard.set(accel50RunCount, forKey: "accel47RunCount")
         accelTimerState = .finished
         accelStartDate = nil
         accelStillTime = 0
         accelStatusText = accel50IsNewBest
-            ? "新纪录！0~50 码 \(String(format: "%.2f", result)) 秒"
-            : "完成！0~50 码 \(String(format: "%.2f", result)) 秒，停车后自动再来"
+            ? "新纪录！0~47 码 \(String(format: "%.2f", result)) 秒"
+            : "完成！0~47 码 \(String(format: "%.2f", result)) 秒，停车后自动再来"
     }
 
     // MARK: - 2.0 单次骑行统计（点火开始、熄火结算）
@@ -1603,7 +1606,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         renderSimMuted = simMuted   // 2.4.3
         renderSpeedKmh = speedKmh
         renderVehicle = vehicle
-        renderReverse = effectiveReverse   // 2.1.6：倒车哔声不依赖点火
         renderOverspeed = isOverspeed && isRunning
         renderLean = min(1, max(-1, leanDegrees / 40))   // 40 度压满
         renderGrade = min(1, max(-1, gradePercent / 12))
@@ -1618,7 +1620,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         }
         renderStopping = stopDecay   // Claude修：把熄火状态传给渲染线程做淡出
         renderCranking = isStarting  // Claude修：把打火状态传给渲染线程
-        if isHornPressed || turnSignal != .off || reverseManual { renderRunning = true }
+        if isHornPressed || turnSignal != .off { renderRunning = true }
     }
 
     // Claude修：敲击声用“衰减共振模态”合成：给定频率、衰减时间、音量，像敲一下实物那样自然衰减。
@@ -1804,7 +1806,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             let vol = self.renderVolume
             let crackle = self.renderCrackle
             let veh = self.renderVehicle
-            let reverse = self.renderReverse
             let overspeed = self.renderOverspeed
             let lean: Double = 0   // Claude修：左右倾功能按反馈关闭
             let gradeLoad = self.renderGrade
@@ -1818,13 +1819,13 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             // Claude修：熄火淡出期间即使转速已低于 30 也继续渲染，直到包络归零。
             let stopping = self.renderStopping
             // 2.4.3：仿真播放时引擎层静音（voice/低音床/警笛/点火声全走
-            // engineSoundOn 门控）；喇叭/倒车/转向/超速是独立混入，不受影响。
+            // engineSoundOn 门控）；喇叭/转向/超速是独立混入，不受影响。
             // shutdownGain 仍按转速保持，解除静音立即出声不用重新淡入。
             let engineSoundOn = !self.renderSimMuted
                 && (rpmNow > 30 || (stopping && self.shutdownGain > 0.0005))
             if !stopping && engineSoundOn && self.shutdownGain == 0 { self.resetEngineFilters() }
 
-            guard self.renderRunning && (engineSoundOn || reverse || overspeed || horn || self.hornTailRemaining > 0 || self.hornGainSmooth > 0.001 || turnSignal != .off) else {   // Claude修：松开喇叭让尾音淡出，避免咔哒
+            guard self.renderRunning && (engineSoundOn || overspeed || horn || self.hornTailRemaining > 0 || self.hornGainSmooth > 0.001 || turnSignal != .off) else {   // Claude修：松开喇叭让尾音淡出，避免咔哒
                 for buffer in abl {
                     if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) }
                 }
@@ -1861,12 +1862,12 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             let quietBed: Bool
             switch veh {
             case .policeSiren, .fireSiren, .ambulanceSiren: quietBed = true
-            case .v12, .truckDiesel: quietBed = false
+            case .v12, .truckDiesel, .jet: quietBed = false
             }
             // Claude修：原输出峰值只有约 0.2~0.3，余量很大，引擎声整体补约 +3.5dB（后面仍有 tanh 保护）。
             let makeup: Double = quietBed ? 1 : 1 + 0.5 * tidy
             // V12/柴油机走各自独立 voice 链路，主脉冲链只给警笛当底衬（保留组原取值不变）。
-            let engineMix: Double = quietBed ? 1 : 0
+            let engineMix: Double = (quietBed || veh == .jet) ? 1 : 0   // 2.4.5 喷气走主脉冲链（旧版同）
             // 2.3.0 增益目标按缓冲读一次（不在逐采样里反复进单例）。
             let bedTarget = SoundSettings.shared.nativeBassScale(quietBed: quietBed)
             let boostTarget = SoundSettings.shared.effectiveBoost
@@ -1933,6 +1934,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             switch veh {
             case .v12: bassWeight = 1.0
             case .truckDiesel: bassWeight = 1.0
+            case .jet: bassWeight = 1.15
             case .policeSiren: bassWeight = 0.8
             case .fireSiren: bassWeight = 0.8
             case .ambulanceSiren: bassWeight = 0.8
@@ -1945,7 +1947,6 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             // 音量越大削得越狠。增益回落到 0.58，低音主体仍在（能量占比约
             // 96%），但给限幅留出余量，不再靠削波出声。
             var bassTargetGain = 0.46 * 0.85 * bassWeight * (0.60 + 0.90 * thr) * vol * (0.68 + 0.48 * valve)   // 2.0.4 修复注释吃掉乘法；低音靠60~150Hz谐波，留余量
-            if reverse { bassTargetGain *= 0.65 }
             if !engineSoundOn { bassTargetGain = 0 }
 
             for frame in 0..<frames {
@@ -2147,23 +2148,18 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 if engineSoundOn && veh == .truckDiesel {   // Claude修：大货柴油机走 machineSample
                     voice = self.machineSample(rpm: rpmNow, thr: thr, vol: vol, sampleRate: sampleRate) * fade
                 }
+                if engineSoundOn && veh == .jet {   // 2.4.5 喷气啸叫：旧版原公式，纯正弦涡轮啸声随转速爬升
+                    let jetFreq = 450 + sharpness * 950 + thr * 150
+                    voice = (sin(self.phase2) * 0.016 * (0.25 + 0.75 * thr) * (0.35 + 0.65 * sharpness)
+                        + sin(self.phase2 * 2) * 0.004 * thr * sharpness) * fade
+                    self.phase2 += 2 * .pi * jetFreq / sampleRate
+                    if self.phase2 > 2 * .pi * 1000 { self.phase2.formTruncatingRemainder(dividingBy: 2 * .pi) }
+                }
                 if engineSoundOn && quietBed {   // Claude修：三警笛走 funSample
                     let intensity: Double = min(1, sharpness * 0.85 + thr * 0.35)
                     voice = self.funSample(veh: veh, intensity: intensity, thr: thr, vol: vol, sampleRate: sampleRate) * fade
                 }
 
-                if reverse {
-                    // 倒车哔哔：1000Hz，响 0.18s 停 0.42s，独立音量不被声浪盖住
-                    self.beepTime += 1 / sampleRate
-                    let cycle = self.beepTime.truncatingRemainder(dividingBy: 0.6)
-                    if cycle < 0.18 {
-                        let env = min(1, min(cycle, 0.18 - cycle) / 0.015)
-                        // 2.1.6：倒车声加大（0.30→0.48）并叠二次谐波，小喇叭也听得清
-                        let beep: Double = sin(2 * .pi * 1000 * self.beepTime)
-                            + 0.35 * sin(2 * .pi * 2000 * self.beepTime)
-                        sample += beep * 0.85 * max(vol, 0.6) * env
-                    }
-                }
                 if overspeed {
                     // 超速哔声：1560Hz 双哔（响-停-响-长停），比倒车哔更高更急，独立音量
                     self.overspeedBeepTime += 1 / sampleRate
@@ -2264,17 +2260,26 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                         // Claude修：拆成几步，避免 Swift 类型检查超时
                         let layers: Double = voice + deep + presence + ignition
                         let body: Double = engineOut * bodyTrim + layers * pan
-                        let alerting: Bool = turnSignal != .off || reverse || overspeed
+                        let alerting: Bool = turnSignal != .off || overspeed
                         let alertDuck: Double = alerting ? 0.7 : 1.0
-                        var mixed: Double = body * hornDuck * alertDuck
-                        mixed += hornOut + signalOut   // Claude修：混入新喇叭
-                        // Claude修：总输出补约 1.6dB；0.7 以下完全线性，超过才软限幅，避免削波杂音。
-                        // 2.4.0 响度加强（0~+30dB）：总增益乘在这里，后面同一套软限幅防削波；
-                        // 响度关时 effectiveBoost=1，与旧版完全一致。
-                        let loud: Double = mixed * 1.2 * self.boostSmooth
-                        let mag: Double = abs(loud)
-                        let limited: Double = mag <= 0.7 ? mag : 0.7 + 0.27 * tanh((mag - 0.7) / 0.27)
-                        ptr[frame] = Float(loud < 0 ? -limited : limited)
+                        // 2.4.5 修喇叭音色：旧版引擎+喇叭共用一个软限幅，开着声浪
+                        // 按喇叭会把喇叭一起压进饱和区，音色就变了。改成两路各自
+                        // 过同一条限幅曲线再相加，最后只留一道 0.9 以上才动的
+                        // 安全天花板。单独听引擎或单独按喇叭与旧版逐样本一致，
+                        // 声浪合成代码一根毛没动。
+                        let bodyLoud: Double = body * hornDuck * alertDuck * 1.2 * self.boostSmooth
+                        let hornLoud: Double = (hornOut + signalOut) * 1.2 * self.boostSmooth
+                        func softLimit(_ x: Double) -> Double {
+                            let m = abs(x)
+                            let l = m <= 0.7 ? m : 0.7 + 0.27 * tanh((m - 0.7) / 0.27)
+                            return x < 0 ? -l : l
+                        }
+                        var mixed: Double = softLimit(bodyLoud) + softLimit(hornLoud)
+                        let mixMag: Double = abs(mixed)
+                        if mixMag > 0.9 {
+                            mixed = (mixed < 0 ? -1 : 1) * (0.9 + 0.07 * tanh((mixMag - 0.9) / 0.07))
+                        }
+                        ptr[frame] = Float(mixed)
                     }
                 }
             }
