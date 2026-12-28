@@ -1,3 +1,7 @@
+// ◆ CLAUDE-ENGINESOUND ◆ 2.4.8（基于 2.4.7）
+// 改动：删 V12/柴油机/喷气与排气阀门；新增三种警报并重做警笛；倒车提示音；首页响度加强；车型按缸数合并。
+// 接手的人或 AI：请保留此段，改过的话在下面追加记录。
+
 // 2.0.6 build 23 retry
 import Foundation
 import AVFoundation
@@ -59,77 +63,70 @@ enum HornStyle: String, CaseIterable, Identifiable {
 }
 
 enum VehicleType: String, CaseIterable, Identifiable {
-    case v12 = "V12 超跑"
-    case truckDiesel = "大货柴油机"
-    case jet = "喷气飞机"   // 2.4.5：加回（2.2.0 删的），参数照旧版原值
     case policeSiren = "美式警车警笛"
     case fireSiren = "美式消防车警笛"
     case ambulanceSiren = "美式救护车警笛"
+    case tornadoSiren = "龙卷风警报"   // Claude修：新增
+    case citySiren = "城市警报"
+    case airRaidSiren = "防空警报"
     var id: String { rawValue }
 
     var subtitle: String {
         switch self {
-        case .v12: return "第一版原声，清亮响度高"
-        case .truckDiesel: return "柴油突突声，低沉有劲"
-        case .jet: return "涡轮轰鸣 + 啸叫爬升，起飞推力感"
         case .policeSiren: return "Wail 长鸣扫频，公共道路慎用"
         case .fireSiren: return "Yelp 急促扫频，公共道路慎用"
         case .ambulanceSiren: return "Phaser 高速扫频，公共道路慎用"
+        case .tornadoSiren: return "双音和鸣，电机缓缓拉起，远近起伏"
+        case .citySiren: return "城市固定警报，长音为主"
+        case .airRaidSiren: return "起落回转的防空长鸣"
         }
     }
     var icon: String {
         switch self {
-        case .v12: return "flag.checkered"
-        case .truckDiesel: return "truck.box.fill"
-        case .jet: return "airplane"
         case .policeSiren: return "shield.fill"
         case .fireSiren: return "flame.fill"
         case .ambulanceSiren: return "cross.case.fill"
+        case .tornadoSiren: return "tornado"
+        case .citySiren: return "building.2.fill"
+        case .airRaidSiren: return "bell.and.waves.left.and.right.fill"
         }
     }
     var idleRPM: Double {
         switch self {
-        case .v12: return 900
-        case .truckDiesel: return 600
-        case .jet: return 1200
         case .policeSiren: return 800
         case .fireSiren: return 800
         case .ambulanceSiren: return 800
+        case .tornadoSiren, .citySiren, .airRaidSiren: return 800
         }
     }
     var redlineRPM: Double {
         switch self {
-        case .v12: return 9000
-        case .truckDiesel: return 2800
-        case .jet: return 12000
         case .policeSiren: return 8000
         case .fireSiren: return 8000
         case .ambulanceSiren: return 8000
+        case .tornadoSiren, .citySiren, .airRaidSiren: return 8000
         }
     }
     /// 基频倍率：baseFreq = rpm/60 * k（按听感调校，缸数越多越高）
     var firingK: Double {
         switch self {
-        case .v12: return 3.0
-        case .truckDiesel: return 1.0
-        case .jet: return 1.0
         case .policeSiren: return 1.0
         case .fireSiren: return 1.0
         case .ambulanceSiren: return 1.0
+        case .tornadoSiren, .citySiren, .airRaidSiren: return 1.0
         }
     }
 
     // Claude修：保留的 5 台都不叠加 43Hz 下潜层（V12 第一版原声、柴油机、警笛均不加）。
     var hasDeepLayer: Bool {
         switch self {
-        case .v12, .truckDiesel, .jet, .policeSiren, .fireSiren, .ambulanceSiren: return false
+        case .policeSiren, .fireSiren, .ambulanceSiren, .tornadoSiren, .citySiren, .airRaidSiren: return false
         }
     }
     // Claude修：35 码/满油门只拉到“怠速→红线”的这个比例，避免高转把声音拉尖变形。想调就改这里。
     var revRange: Double {
         switch self {
-        case .v12: return 0.10   // Claude修：V12 的 1~35 码只对应第一版“怠速→10%油门”区间(热车 900~1710 转)
-        case .truckDiesel, .jet, .policeSiren, .fireSiren, .ambulanceSiren: return 1.0
+        case .policeSiren, .fireSiren, .ambulanceSiren, .tornadoSiren, .citySiren, .airRaidSiren: return 1.0
         }
     }
 
@@ -137,79 +134,65 @@ enum VehicleType: String, CaseIterable, Identifiable {
     /// 点火间隔（曲轴角度，一个四冲程循环 720° 内各缸点火的间隔，合计 720）。
     var firingIntervals: [Double] {
         switch self {
-        case .v12: return Array(repeating: 60, count: 12)             // V12 均匀点火，丝滑
-        case .truckDiesel: return Array(repeating: 30, count: 24)
-        case .jet: return Array(repeating: 30, count: 24)   // 无点火脉冲感，密间隔成连续涡轮轰鸣
         case .policeSiren: return Array(repeating: 90, count: 8)
         case .fireSiren: return Array(repeating: 90, count: 8)
         case .ambulanceSiren: return Array(repeating: 90, count: 8)
+        case .tornadoSiren, .citySiren, .airRaidSiren: return Array(repeating: 90, count: 8)
         }
     }
     /// 排气管共振峰（频率 Hz, Q 值, 增益）：排气管长度决定的固定共振，
     /// 转速升高时基频穿过这些共振峰，音色随之变化——这是真车听感的关键。
     var exhaustResonances: [(Double, Double, Double)] {
         switch self {
-        case .v12: return [(90, 6, 1.0), (180, 5, 0.8), (360, 4, 0.5), (720, 3, 0.15)]
-        case .truckDiesel: return [(42, 6, 1.0), (84, 5, 0.85), (168, 4, 0.5), (336, 3, 0.15)]
-        case .jet: return [(42, 6, 1.0), (84, 5, 0.85), (168, 4, 0.5), (336, 3, 0.15)]   // 低频喷流轰鸣为主
         case .policeSiren: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
         case .fireSiren: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
         case .ambulanceSiren: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
+        case .tornadoSiren, .citySiren, .airRaidSiren: return [(50, 6, 0.9), (100, 5, 0.7), (200, 4, 0.4), (400, 3, 0.1)]
         }
     }
     /// 消音器低通基频：柴油机最闷，超跑最通透
     var mufflerBaseHz: Double {
         switch self {
-        case .v12: return 900
-        case .truckDiesel: return 520
-        case .jet: return 520
         case .policeSiren: return 600
         case .fireSiren: return 600
         case .ambulanceSiren: return 600
+        case .tornadoSiren, .citySiren, .airRaidSiren: return 600
         }
     }
     /// 进气噪声强度（油门开度决定，节气门全开时最明显）
     var intakeAmount: Double {
         switch self {
-        case .v12: return 0.7
-        case .truckDiesel: return 0.9
-        case .jet: return 0.9
         case .policeSiren: return 0.2
         case .fireSiren: return 0.2
         case .ambulanceSiren: return 0.2
+        case .tornadoSiren, .citySiren, .airRaidSiren: return 0.2
         }
     }
     /// 机械噪声强度（气门/链条/风扇）
     var mechAmount: Double {
         switch self {
-        case .v12: return 0.2
-        case .truckDiesel: return 0.2
-        case .jet: return 0.2
         case .policeSiren: return 0.1
         case .fireSiren: return 0.1
         case .ambulanceSiren: return 0.1
+        case .tornadoSiren, .citySiren, .airRaidSiren: return 0.1
         }
     }
     /// 排气脉冲宽度（毫秒）：大排量低转脉冲宽厚，高转小排量脉冲尖锐
     var pulseTauMs: Double {
         switch self {
-        case .v12: return 3.2
-        case .truckDiesel: return 6.0
-        case .jet: return 6.0
         case .policeSiren: return 4.0
         case .fireSiren: return 4.0
         case .ambulanceSiren: return 4.0
+        case .tornadoSiren, .citySiren, .airRaidSiren: return 4.0
         }
     }
     /// 输出增益平衡（脉冲密的车型单脉冲能量小，补回来）
     var outputGain: Double {
         switch self {
-        case .v12: return 1.05
-        case .truckDiesel: return 0.9
-        case .jet: return 0.9
         case .policeSiren: return 0.30
         case .fireSiren: return 0.30
         case .ambulanceSiren: return 0.30
+        case .tornadoSiren, .citySiren, .airRaidSiren: return 0.30
         }
     }
 }
@@ -223,7 +206,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     /// 切回原车型或停仿真立即解除，不用重新点火。
     @Published var simMuted = false
     @Published var mode: DriveMode = .gps
-    @Published var vehicle: VehicleType = .v12
+    @Published var vehicle: VehicleType = .policeSiren
     @Published var shiftEffectEnabled = false   // 换挡音效，默认关（电瓶车无换挡）
     @Published var motionStateText = "静止"      // 静止/起步加速/加速/减速/疑似倒车
     @Published var longitudinalAccelG: Double = 0
@@ -377,7 +360,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var renderSimMuted = false   // 2.4.3 仿真静音镜像（渲染线程读）
     private var renderCrackle: Double = 0    // 回火/泄压强度
     private var renderSpeedKmh: Double = 0
-    private var renderVehicle: VehicleType = .v12
+    private var renderVehicle: VehicleType = .policeSiren
     private var renderOverspeed = false
     private var renderLean: Double = 0            // -1~1，压弯方向与幅度
     private var renderGrade: Double = 0           // -1~1，上坡负荷
@@ -502,6 +485,13 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
     private var hornPhase1: Double = 0
     private var hornPhase2: Double = 0
     private var turnSignalTime: Double = 0
+    private var sirenClock: Double = 0, sirenHz: Double = 0, sirenFast = false       // Claude修：警笛状态
+    private var sirenPhaseA: Double = 0, sirenPhaseB: Double = 0
+    private var sirenHP: Double = 0, sirenLP1: Double = 0, sirenLP2: Double = 0
+    private var echoBuf: [Double] = Array(repeating: 0, count: 8192)
+    private var echoPos = 0
+    private var renderReverseBeep = false                                            // Claude修：倒车提示音
+    private var reverseBeepTime: Double = 0
     private var exhaustValveSmooth: Double = 1   // 1=阀门全开，0=关闭
 
     override init() {
@@ -516,9 +506,8 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             vehicle = saved
             renderVehicle = saved
         } else if UserDefaults.standard.string(forKey: "vehicle") != nil {
-            vehicle = .v12
-            renderVehicle = .v12
-            UserDefaults.standard.set(VehicleType.v12.rawValue, forKey: "vehicle")
+            vehicle = .policeSiren   // Claude修：旧车型已删。不写回，让仿真页默认选第一台
+            renderVehicle = .policeSiren
         }
         // Claude修：读取上次选的喇叭风格
         if let raw = UserDefaults.standard.string(forKey: "hornStyle"), let saved = HornStyle(rawValue: raw) {
@@ -538,9 +527,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         hapticsEnabled = false   // Claude修：震动功能按反馈停用（忽略旧的保存值）
         torchReverseEnabled = false   // Claude修：闪烁功能按反馈停用
         torchForwardEnabled = false
-        if UserDefaults.standard.object(forKey: "exhaustValveOpen") != nil {
-            exhaustValveOpen = UserDefaults.standard.bool(forKey: "exhaustValveOpen")
-        }
+        exhaustValveOpen = true   // Claude修：排气阀门开关已删，固定全开
         renderExhaustValveOpen = exhaustValveOpen
         exhaustValveSmooth = exhaustValveOpen ? 1 : 0
         let savedLimit = UserDefaults.standard.double(forKey: "overspeedLimitKmh")
@@ -593,6 +580,19 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
 
     func toggleEngine() {
         if isRunning || isStarting { stopEngine() } else { startEngine() }
+    }
+
+    @Published var isReverseBeeping = false
+    // Claude修：倒车按钮只控制提示音
+    func setReverseBeep(_ on: Bool) {
+        isReverseBeeping = on
+        if on {
+            auxAudioStopWork?.cancel()
+            if !audioEngine.isRunning { startAudio() }
+            renderRunning = true
+        }
+        renderReverseBeep = on
+        if !on { scheduleAuxAudioStopIfNeeded() }
     }
 
     var isStoppingNow: Bool { stopDecay }   // Claude修：给界面判断“正在熄火”
@@ -1115,7 +1115,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         auxAudioStopWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.isRunning, !self.isStarting,
-                  !self.isHornPressed, self.turnSignal == .off else { return }
+                  !self.isHornPressed, self.turnSignal == .off, !self.isReverseBeeping else { return }
             self.renderRunning = false
             self.stopAudio()
         }
@@ -1436,7 +1436,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             } else if t < 1.7 {
                 let k = (t - 1.1) / 0.6
                 // Claude修：V12 点火轰油高度按第一版固定 1400 转
-                let flare: Double = vehicle == .v12 ? 1400 : 900 + 700 * coldFactor
+                let flare: Double = 900 + 700 * coldFactor
                 rpm = idle + flare * sin(k * .pi)   // 冷启动点火冲得更高
                 throttle = 0.4
             } else {
@@ -1459,7 +1459,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 warmthAtStop = 1 - coldFactor
                 lastStopDate = Date()
                 isColdStart = false
-                if isHornPressed || turnSignal != .off {
+                if isHornPressed || turnSignal != .off || isReverseBeeping {
                     renderRunning = true   // 喇叭/转向灯辅助音频继续
                 } else {
                     stopAudio()
@@ -1601,6 +1601,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         renderHorn = isHornPressed
         renderTurnSignal = turnSignal
         renderExhaustValveOpen = exhaustValveOpen
+        renderReverseBeep = isReverseBeeping
         renderColdFactor = coldFactor
         renderIdleRPM = effectiveIdleRPM
         if isRunning && !stopDecay && mode == .gps {   // Claude修（跟车）：20Hz 节拍也带上提前量
@@ -1609,46 +1610,10 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         }
         renderStopping = stopDecay   // Claude修：把熄火状态传给渲染线程做淡出
         renderCranking = isStarting  // Claude修：把打火状态传给渲染线程
-        if isHornPressed || turnSignal != .off { renderRunning = true }
+        if isHornPressed || turnSignal != .off || isReverseBeeping { renderRunning = true }
     }
 
-    // Claude修：敲击声用“衰减共振模态”合成：给定频率、衰减时间、音量，像敲一下实物那样自然衰减。
-    private func strike(_ freq: Double, _ decay: Double, _ amp: Double) {
-        let w: Double = 2 * .pi * freq / 44100
-        let r: Double = exp(-1 / (44100 * decay))
-        modes[modeSlot] = (amp * r * sin(w), 0, 2 * r * cos(w), r * r)
-        modeSlot = (modeSlot + 1) % modes.count
-    }
 
-    // Claude修：原来趣味模式大多是“正弦+衰减”，听起来像电子琴。这里按各自发声原理重做，
-    // 并在引擎低通之后混入（原来会被压小、闷掉）。
-    private func funSample(veh: VehicleType, intensity: Double, thr: Double, vol: Double, sampleRate: Double) -> Double {
-        let dt: Double = 1 / sampleRate
-        fxTimer -= dt
-        var extra: Double = 0
-        switch veh {
-        case .policeSiren, .fireSiren, .ambulanceSiren:  // 号角喇叭：加谐波
-            let period: Double = veh == .policeSiren ? (5.0 - 2.5 * intensity)
-                : (veh == .fireSiren ? (0.85 - 0.45 * intensity) : (0.32 - 0.16 * intensity))
-            sirenTime += dt / period      // 按周期累加相位，车速变化时扫频不跳
-            if sirenTime >= 1 { sirenTime -= 1 }
-            let tri: Double = sirenTime < 0.5 ? sirenTime * 2 : 2 - sirenTime * 2
-            fxPhase += 2 * .pi * (650 + 800 * tri) * dt
-            if fxPhase > 2 * .pi { fxPhase -= 2 * .pi }
-            var horn: Double = sin(fxPhase)
-            horn += 0.5 * sin(fxPhase * 2) + 0.3 * sin(fxPhase * 3)
-            extra = horn * (0.20 + 0.08 * intensity)
-        default:
-            return 0
-        }
-        for i in 0..<modes.count {
-            let m = modes[i]
-            let y: Double = m.2 * m.0 - m.3 * m.1
-            modes[i] = (y, m.0, m.2, m.3)
-            extra += y
-        }
-        return tanh(extra) * vol * 0.75
-    }
 
     // Claude修：每次重新点火前清空滤波器/共振器残留，避免上次熄火时的能量突然倒出来。
     private func resetEngineFilters() {
@@ -1666,7 +1631,9 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 || renderVehicle == .ambulanceSiren)
         boostSmooth = SoundSettings.shared.effectiveBoost
         pulseNormSmooth = 0
-        deepPhase = 0; deepSmooth = 0; v12Phase = 0; v12NoiseLP = 0; v12StartMix = 0
+        deepPhase = 0; deepSmooth = 0
+        sirenClock = 0; sirenHz = 0; sirenFast = false; sirenHP = 0; sirenLP1 = 0; sirenLP2 = 0; echoPos = 0
+        for i in 0..<echoBuf.count { echoBuf[i] = 0 }
         bpX1 = 0; bpX2 = 0; bpY1 = 0; bpY2 = 0
         fxTimer = 0; fxIndex = 0; fxEnv = 0; fxPhase = 0; sirenTime = 0; noiseLPfx = 0
         for i in 0..<modes.count { modes[i] = (0, 0, 0, 0) }
@@ -1718,68 +1685,74 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
         }
     }
 
-    // Claude修：大货柴油机的合成
-    private func machineSample(rpm: Double, thr: Double, vol: Double, sampleRate: Double) -> Double {
-        let f0: Double = max(rpm, 500) / 60 * 3
-        dieselPhase += 2 * .pi * f0 / sampleRate
-        if dieselPhase > 4 * .pi { dieselPhase -= 4 * .pi }
-        var wave: Double = 0
-        for k in 1...10 {
-            let f: Double = f0 * Double(k)
-            let boost: Double = (f > 70 && f < 220) ? 1.7 : 1.0
-            wave += boost * sin(dieselPhase * Double(k) + 0.2 * Double(k * k)) / Double(k)
-        }
-        wave += 0.8 * sin(dieselPhase * 0.5)
-        var knock: Double = max(0, sin(dieselPhase))   // 柴油敲缸感
-        knock = knock * knock * knock * knock
-        wave += knock * sin(dieselPhase * 7) * 0.7
-        return tanh(wave * (0.7 + 0.5 * thr)) * vol * (0.46 + 0.16 * thr)
-    }
 
-    // Claude修：第一版 V12 还原（公式和常数来自第一版二进制）。
-    // 点火过程：完全按第一版（含那层气声、油门影响不打折）；点着后约 0.3 秒内过渡到无底噪、10% 油门范围。
-    private func v12V1Sample(rpm: Double, thr: Double, vol: Double, cranking: Bool, sampleRate: Double) -> Double {
-        let sharp: Double = min(1, max(0, (rpm - 900) / 8100))
-        v12StartMix += ((cranking ? 1.0 : 0.0) - v12StartMix) * 0.0002
-        let thrEff: Double = thr * (0.10 + 0.90 * v12StartMix)
-        v12Phase += 2 * .pi * (rpm / 60 * 3) / sampleRate
-        if v12Phase > 2 * .pi { v12Phase -= 2 * .pi }
-        var h: Double = 0.8 * sin(v12Phase) + 0.7 * sin(v12Phase * 2)
-        h += 0.55 * sin(v12Phase * 3) + (0.45 + 0.3 * sharp) * sin(v12Phase * 4)
-        h += (0.3 + 0.3 * sharp) * sin(v12Phase * 5) + (0.22 + 0.28 * sharp) * sin(v12Phase * 6)
-        h += (0.12 + 0.25 * sharp) * sin(v12Phase * 8) + (0.06 + 0.18 * sharp) * sin(v12Phase * 10)
-        v12NoiseLP += (0.04 + 0.25 * thrEff + 0.15 * sharp) * (fastNoise() - v12NoiseLP)
-        let air: Double = v12NoiseLP * (0.08 + 0.35 * thrEff) * v12StartMix
-        let gain: Double = (0.35 + 0.65 * thrEff) * vol * 0.35     // 第一版的增益
-        return tanh(gain * (h / 2.6 + air) * 1.6) * 1.9            // 失真量不变，只在后面整体放大
-    }
 
-    // Claude修：油车点火/熄火音效。点火=起动机呜呜声随压缩一顿一顿；熄火=三下渐弱的“突、突、突”。
-    // 每一下都有 8 毫秒起音，避免再出现爆音。
-    private func ignitionSample(sampleRate: Double) -> Double {
-        ignTime += 1 / sampleRate
-        let t = ignTime
-        if ignMode == 1 {
-            if t >= 1.15 { return 0 }
-            let comp: Double = abs(sin(2 * .pi * 3.5 * t))             // 与打火时转速抖动同节奏
-            ignPhase += 2 * .pi * (230 - 70 * comp) / sampleRate       // 压缩时起动机被拖慢
-            if ignPhase > 2 * .pi { ignPhase -= 2 * .pi }
-            var whine: Double = sin(ignPhase) + 0.5 * sin(ignPhase * 2)
-            whine += 0.3 * sin(ignPhase * 3) + 0.2 * sin(ignPhase * 5)
-            let env: Double = min(1, t / 0.03) * min(1, (1.15 - t) / 0.08)
-            return (whine * 0.11 + sin(2 * .pi * 85 * t) * comp * comp * 0.18) * env
+
+    // Claude修：警笛重做。电子警笛=削顶方波+号角频响；电机警报=双音和鸣+起转惯性。节奏固定，不随车速忽快忽慢。
+    // 龙卷风/城市/防空的双音频率参考 github.com/aaddrick/siren（MIT）公开的预设参数，合成代码为本项目自写。
+    private func sirenSample(veh: VehicleType, speed: Double, vol: Double, sampleRate: Double) -> Double {
+        let dt: Double = 1 / sampleRate
+        if speed > 0.55 { sirenFast = true }
+        if speed < 0.40 { sirenFast = false }        // 回差，避免两种节奏来回跳
+        sirenClock += dt
+        var x: Double = 0
+        switch veh {
+        case .policeSiren, .fireSiren, .ambulanceSiren:
+            var freq: Double = 0
+            if veh == .fireSiren {
+                // 机械警报：快速拉起、慢慢滑落
+                let cycle: Double = sirenFast ? 2.8 : 6.5
+                let push: Bool = sirenClock.truncatingRemainder(dividingBy: cycle) < cycle * 0.35
+                sirenHz += ((push ? 1150.0 : 380.0) - sirenHz) * dt / (push ? 0.55 : 2.4)
+                freq = sirenHz
+            } else if sirenFast {                      // 急促短音
+                let p: Double = sirenClock.truncatingRemainder(dividingBy: 0.30) / 0.30
+                freq = 650 + 850 * (p < 0.6 ? p / 0.6 : (1 - p) / 0.4)
+            } else if veh == .ambulanceSiren {         // 高低两音
+                let high: Bool = sirenClock.truncatingRemainder(dividingBy: 1.1) < 0.55
+                sirenHz += ((high ? 960.0 : 770.0) - sirenHz) * dt / 0.012
+                freq = sirenHz
+            } else {                                   // 长音“呜——”：升得快、降得慢
+                let p: Double = sirenClock.truncatingRemainder(dividingBy: 4.6) / 4.6
+                let up: Double = p < 0.4 ? sin(p / 0.4 * .pi / 2) : cos((p - 0.4) / 0.6 * .pi / 2)
+                freq = 610 + 790 * up
+            }
+            sirenPhaseA += 2 * .pi * freq * dt
+            if sirenPhaseA > 2 * .pi { sirenPhaseA -= 2 * .pi }
+            x = tanh(3.5 * sin(sirenPhaseA)) + 0.18 * sin(2 * sirenPhaseA)
+        default:
+            let tones: (Double, Double) = veh == .tornadoSiren ? (625, 750) : (veh == .citySiren ? (575, 690) : (525, 700))
+            var drive: Double = 1
+            var swell: Double = 1
+            if veh == .airRaidSiren {
+                let cycle: Double = sirenFast ? 4.0 : 8.0
+                drive = sirenClock.truncatingRemainder(dividingBy: cycle) < cycle * 0.55 ? 1.0 : 0.55
+            } else if veh == .citySiren {
+                drive = sirenFast ? (sirenClock.truncatingRemainder(dividingBy: 6) < 3.5 ? 1.0 : 0.8) : 1.0
+            } else {                                   // 号头旋转造成的远近起伏
+                swell = 0.65 + 0.35 * cos(2 * .pi * sirenClock / (sirenFast ? 6.0 : 11.0))
+            }
+            sirenHz += (drive - sirenHz) * dt / (drive > sirenHz ? 0.9 : 1.8)   // 这里 sirenHz 是电机转速比例
+            let motor: Double = max(0, min(1.05, sirenHz))
+            sirenPhaseA += 2 * .pi * tones.0 * motor * dt
+            sirenPhaseB += 2 * .pi * tones.1 * motor * dt
+            if sirenPhaseA > 2 * .pi { sirenPhaseA -= 2 * .pi }
+            if sirenPhaseB > 2 * .pi { sirenPhaseB -= 2 * .pi }
+            var a: Double = sin(sirenPhaseA) + 0.45 * sin(2 * sirenPhaseA) + 0.3 * sin(3 * sirenPhaseA)
+            a += sin(sirenPhaseB) + 0.45 * sin(2 * sirenPhaseB) + 0.3 * sin(3 * sirenPhaseB)
+            x = a * 0.75 * swell * min(1, motor * 1.6)
         }
-        let hits: (Double, Double, Double) = (0.12, 0.34, 0.60)
-        var out: Double = 0
-        for i in 0..<3 {
-            let start: Double = i == 0 ? hits.0 : (i == 1 ? hits.1 : hits.2)
-            let u = t - start
-            if u < 0 || u > 0.20 { continue }
-            let level: Double = i == 0 ? 0.30 : (i == 1 ? 0.21 : 0.13)
-            let env: Double = min(1, u / 0.008) * exp(-u / 0.045) * min(1, (0.20 - u) / 0.02)
-            out += (sin(2 * .pi * 78 * u) + 0.4 * sin(2 * .pi * 156 * u)) * level * env
-        }
-        return out
+        // 号角喇叭频响：切掉低频，两级低通约 3.2kHz
+        sirenHP += (1 - exp(-2 * .pi * 420 * dt)) * (x - sirenHP)
+        let hp: Double = x - sirenHP
+        let k: Double = 1 - exp(-2 * .pi * 3200 * dt)
+        sirenLP1 += k * (hp - sirenLP1)
+        sirenLP2 += k * (sirenLP1 - sirenLP2)
+        // 轻微街道回声
+        let echo: Double = echoBuf[echoPos]
+        echoBuf[echoPos] = sirenLP2
+        echoPos = (echoPos + 1) % echoBuf.count
+        return tanh(sirenLP2 * 0.9 + echo * 0.16) * vol * 0.62
     }
 
     // MARK: - 音频合成
@@ -1814,7 +1787,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 && (rpmNow > 30 || (stopping && self.shutdownGain > 0.0005))
             if !stopping && engineSoundOn && self.shutdownGain == 0 { self.resetEngineFilters() }
 
-            guard self.renderRunning && (engineSoundOn || overspeed || horn || self.hornTailRemaining > 0 || self.hornGainSmooth > 0.001 || turnSignal != .off) else {   // Claude修：松开喇叭让尾音淡出，避免咔哒
+            guard self.renderRunning && (engineSoundOn || overspeed || horn || self.hornTailRemaining > 0 || self.hornGainSmooth > 0.001 || turnSignal != .off || self.renderReverseBeep) else {   // Claude修：松开喇叭让尾音淡出，避免咔哒
                 for buffer in abl {
                     if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) }
                 }
@@ -1846,17 +1819,12 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             let noiseScale = 0.0   // 2.0.4 噪声层全关排查滋源（进气/机械/气流）
             // 保留 5 台原先都不在“缸”字高驱动组，固定用原来的低驱动取值（deFizz/mufflerCap 等）。
             // Claude修：tidy=1 用新的降噪低音链。V12 怠速保持原声(0)，转速比升到 0.2 时过渡到 1。
-            let tidy: Double = veh == .v12 ? min(1, sharpness * 5) : 1
+            let tidy: Double = 1
             // Claude修：警笛模式去掉气流轰鸣噪声和超低八度，保留引擎脉冲底衬（减小音量）。
-            let quietBed: Bool
-            switch veh {
-            case .policeSiren, .fireSiren, .ambulanceSiren: quietBed = true
-            case .v12, .truckDiesel, .jet: quietBed = false
-            }
+            let quietBed = true   // Claude修：原车型只剩警笛
             // Claude修：原输出峰值只有约 0.2~0.3，余量很大，引擎声整体补约 +3.5dB（后面仍有 tanh 保护）。
             let makeup: Double = quietBed ? 1 : 1 + 0.5 * tidy
-            // V12/柴油机走各自独立 voice 链路，主脉冲链只给警笛当底衬（保留组原取值不变）。
-            let engineMix: Double = (quietBed || veh == .jet) ? 1 : 0   // 2.4.5 喷气走主脉冲链（旧版同）
+            let engineMix: Double = 0   // Claude修：警笛下面不再垫引擎声
             // 2.3.0 增益目标按缓冲读一次（不在逐采样里反复进单例）。
             let bedTarget = SoundSettings.shared.nativeBassScale(quietBed: quietBed)
             let boostTarget = SoundSettings.shared.effectiveBoost
@@ -1921,12 +1889,10 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
             // 次谐波层频率压进 18~60Hz：怠速约 25~30Hz 沉底，高转爬到约 60Hz 不糊成一片。
             let bassWeight: Double
             switch veh {
-            case .v12: bassWeight = 1.0
-            case .truckDiesel: bassWeight = 1.0
-            case .jet: bassWeight = 1.15
             case .policeSiren: bassWeight = 0.8
             case .fireSiren: bassWeight = 0.8
             case .ambulanceSiren: bassWeight = 0.8
+            case .tornadoSiren, .citySiren, .airRaidSiren: bassWeight = 0.8
             }
             let subFreq = 18 + 42 * (1 - exp(-max(0, baseFreq) / 90))
             // 怠速就有沉底轰鸣，油门越深低音越猛；倒车收一点（保哔声清楚）。
@@ -2127,26 +2093,12 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                     // V12/柴油旧版被 engineMix 乘没了）；低音开按滑块倍数×2.2
                     // 真正叠上（关=原样），用 fade 包络不用 engineGain。
                     self.bassScaleSmooth += (bedTarget - self.bassScaleSmooth) * 0.001
-                    sample += bed * self.bassGainSmooth * fade * makeup * self.bassScaleSmooth
+                    sample += bed * self.bassGainSmooth * fade * makeup * self.bassScaleSmooth * engineMix
                 }
-                // Claude修：V12 第一版 / 柴油机 / 警笛在所有低通之后再混入，不会被闷掉或压得太小。
                 var voice: Double = 0
-                if engineSoundOn && veh == .v12 {   // Claude修：原版 V12 走第一版链路
-                    voice = self.v12V1Sample(rpm: rpmNow, thr: thr, vol: vol, cranking: self.renderCranking, sampleRate: sampleRate) * fade
-                }
-                if engineSoundOn && veh == .truckDiesel {   // Claude修：大货柴油机走 machineSample
-                    voice = self.machineSample(rpm: rpmNow, thr: thr, vol: vol, sampleRate: sampleRate) * fade
-                }
-                if engineSoundOn && veh == .jet {   // 2.4.5 喷气啸叫：旧版原公式，纯正弦涡轮啸声随转速爬升
-                    let jetFreq = 450 + sharpness * 950 + thr * 150
-                    voice = (sin(self.phase2) * 0.016 * (0.25 + 0.75 * thr) * (0.35 + 0.65 * sharpness)
-                        + sin(self.phase2 * 2) * 0.004 * thr * sharpness) * fade
-                    self.phase2 += 2 * .pi * jetFreq / sampleRate
-                    if self.phase2 > 2 * .pi * 1000 { self.phase2.formTruncatingRemainder(dividingBy: 2 * .pi) }
-                }
-                if engineSoundOn && quietBed {   // Claude修：三警笛走 funSample
-                    let intensity: Double = min(1, sharpness * 0.85 + thr * 0.35)
-                    voice = self.funSample(veh: veh, intensity: intensity, thr: thr, vol: vol, sampleRate: sampleRate) * fade
+                if engineSoundOn {   // Claude修：警笛在低通之后混入
+                    let speedRatio: Double = min(1, sharpness * 0.85 + thr * 0.35)
+                    voice = self.sirenSample(veh: veh, speed: speedRatio, vol: vol, sampleRate: sampleRate) * fade
                 }
 
                 if overspeed {
@@ -2189,6 +2141,16 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 } else {
                     self.turnSignalTime = 0
                 }
+                if self.renderReverseBeep {   // Claude修：倒车提示音，只出声，不影响别的
+                    self.reverseBeepTime += 1 / sampleRate
+                    let t: Double = self.reverseBeepTime.truncatingRemainder(dividingBy: 0.8)
+                    if t < 0.4 {
+                        let env: Double = min(1, min(t, 0.4 - t) / 0.01)
+                        signalOut += sin(2 * .pi * 1100 * t) * env * 0.5
+                    }
+                } else {
+                    self.reverseBeepTime = 0
+                }
                 self.phase += 2 * .pi * baseFreq / sampleRate
                 if self.phase > 2 * .pi * 1000 { self.phase.formTruncatingRemainder(dividingBy: 2 * .pi) }
 
@@ -2224,15 +2186,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                 let deep: Double = 0
                 let presence: Double = 0   // 保留 5 台 hasDeepLayer 均为 false，原 presence 层不发声
                 let bodyTrim: Double = 1
-                // Claude修：只有油车加点火/熄火声
-                var ignition: Double = 0
-                // Claude修：V12 点火不叠加起动机声（第一版没有）；熄火三下保留。
-                let isGas: Bool = veh == .v12 && self.renderStopping
-                let ignNow: Int = self.renderStopping ? 2 : (self.renderCranking ? 1 : 0)
-                if ignNow != self.ignMode { self.ignMode = ignNow; self.ignTime = 0; self.ignPhase = 0 }
-                if ignNow != 0 && isGas && engineSoundOn {
-                    ignition = self.ignitionSample(sampleRate: sampleRate) * vol
-                }
+                let ignition: Double = 0
                 self.boostSmooth += (boostTarget - self.boostSmooth) * 0.001
                 // 压弯声像偏移：往哪边倾，声音往哪边偏
                 for (idx, buffer) in abl.enumerated() {
@@ -2247,7 +2201,7 @@ final class EngineManager: NSObject, ObservableObject, CLLocationManagerDelegate
                         // Claude修：拆成几步，避免 Swift 类型检查超时
                         let layers: Double = voice + deep + presence + ignition
                         let body: Double = engineOut * bodyTrim + layers * pan
-                        let alerting: Bool = turnSignal != .off || overspeed
+                        let alerting: Bool = turnSignal != .off || overspeed || self.renderReverseBeep
                         let alertDuck: Double = alerting ? 0.7 : 1.0
                         // 2.4.5 修喇叭音色：旧版引擎+喇叭共用一个软限幅，开着声浪
                         // 按喇叭会把喇叭一起压进饱和区，音色就变了。改成两路各自

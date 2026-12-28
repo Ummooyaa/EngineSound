@@ -1,3 +1,7 @@
+// ◆ CLAUDE-ENGINESOUND ◆ 2.4.8（基于 2.4.7）
+// 改动：删 V12/柴油机/喷气与排气阀门；新增三种警报并重做警笛；倒车提示音；首页响度加强；车型按缸数合并。
+// 接手的人或 AI：请保留此段，改过的话在下面追加记录。
+
 import SwiftUI
 
 /// 1.8 深色赛车风配色
@@ -25,8 +29,7 @@ struct ContentView: View {
     @ObservedObject private var settings = SoundSettings.shared   // 2.3.0 全局声音参数
     @GestureState private var hornHeld = false   // Claude修
     @State private var selfTest: Double = 0   // Claude修：仪表自检动画
-    @State private var simAudioExpanded = true   // 「模拟音频」卡片默认展开
-    // 2.4.5 声浪轮换：随机/顺序，每 5 分钟换一种；警笛和喷气不参与。
+    // 2.4.5 声浪轮换：随机/顺序，每 5 分钟换一种；警笛不参与。
     @State private var rotationMode: RotationMode = .off
     @State private var rotationLastSwitch = Date()
     enum RotationMode { case off, random, sequential }
@@ -67,8 +70,7 @@ struct ContentView: View {
     /// 2.4.5 轮换池：模拟音频只留 V12/柴油（警笛、喷气排除）+ 全部开源仿真。
     private enum RotationItem { case original(VehicleType), sim(OpenSimSpec) }
     private var rotationPool: [RotationItem] {
-        [.original(.v12), .original(.truckDiesel)]
-            + OpenSimGroup.allCases.flatMap { OpenSimCatalog.specs(for: $0) }.map { .sim($0) }
+        OpenSimGroup.allCases.flatMap { OpenSimCatalog.specs(for: $0) }.map { .sim($0) }   // Claude修：只轮换仿真音色
     }
     private var rotationCurrentIndex: Int? {
         rotationPool.firstIndex { item in
@@ -136,12 +138,6 @@ struct ContentView: View {
         }
     }
 
-    /// 2.4.4 模拟音频卡「停止」：等同熄火，只停声不改选择。
-    private func stopOriginal() {
-        sim.stop()
-        engine.setSimMuted(sim.selectedId != nil)
-        engine.stopEngine()
-    }
 
     // Claude修：车机风三页布局（驾驶 / 车型 / 记录），不用一直往下滑
     var body: some View {
@@ -158,9 +154,8 @@ struct ContentView: View {
             // 在模拟音频卡里，仿真卡共用同一油门值。
             page {
                 driveModeCard
+                OpenSimView(engine: engine, sim: sim, onSiren: selectOriginal)   // Claude修：按缸数合并成一页
                 dualSliderCard
-                simAudioCard
-                OpenSimView(engine: engine, sim: sim)
             }
             .tabItem { Label("车型", systemImage: "car.fill") }
 
@@ -168,6 +163,15 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .tint(Racing.accent)
         .onAppear { settings.bassEnabled = false }   // Claude修：低音强度已删，固定原声
+        // Claude修：原来这些同步挂在车型页，没打开过车型页时仿真收不到车速
+        .onChange(of: engine.speedKmh) { _, kmh in sim.setGPSSpeed(kmh) }
+        .onChange(of: engine.mode) { _, m in sim.followGPS = (m == .gps) }
+        .onChange(of: engine.manualThrottle) { _, t in sim.throttle = t }
+        .onAppear {
+            sim.followGPS = (engine.mode == .gps)
+            sim.throttle = engine.manualThrottle
+            if sim.selectedId != nil { engine.setSimMuted(true) }
+        }
         .onReceive(Self.rotationTimer) { _ in
             rotationTick()
         }
@@ -341,13 +345,25 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 14) {
             // Claude修：第一排 点火 / 转向，第二排 大喇叭
             HStack {
-                Color.clear.frame(width: 84, height: 1)   // Claude修：倒车按钮已删，占位让点火居中
+                Button {
+                    engine.setReverseBeep(!engine.isReverseBeeping)
+                } label: {
+                    bigButton("倒车", icon: "r.circle.fill", active: engine.isReverseBeeping)
+                }
+                .buttonStyle(.plain)
                 Spacer()
                 startButton
                 Spacer()
-                turnToggleButton.frame(width: 84)
+                turnToggleButton.frame(width: 92)
             }
             HStack {
+                Button {
+                    if !settings.boostEnabled && settings.boostDb < 1 { settings.boostDb = 8 }
+                    settings.boostEnabled.toggle()
+                } label: {
+                    bigButton("响度加强", icon: "speaker.wave.3.fill", active: settings.boostEnabled)
+                }
+                .buttonStyle(.plain)
                 Spacer()
                 VStack(spacing: 6) {
                     Image(systemName: "megaphone.fill").font(.system(size: 44))
@@ -374,6 +390,7 @@ struct ContentView: View {
                 .onDisappear { if engine.isHornPressed { engine.setHornPressed(false) } }
                 .accessibilityLabel("喇叭，轻点短响，按住长响")
                 Spacer()
+                Color.clear.frame(width: 92, height: 1)
             }
             HStack {
                 Text("喇叭声音").font(.subheadline.bold()).foregroundStyle(.white)
@@ -386,30 +403,6 @@ struct ContentView: View {
                 .pickerStyle(.menu)
             }
 
-            Divider().overlay(Color.white.opacity(0.12))
-
-            // 排气阀门：开=炸，关=闷
-            HStack(spacing: 12) {
-                Image(systemName: engine.exhaustValveOpen ? "flame.fill" : "moon.fill")
-                    .font(.title2)
-                    .foregroundStyle(engine.exhaustValveOpen ? Racing.accent : .cyan)
-                    .frame(width: 36)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("排气阀门 \(engine.exhaustValveOpen ? "开 · 炸" : "关 · 闷")")
-                        .font(.subheadline.bold()).foregroundStyle(.white)
-                    Text(engine.exhaustValveOpen
-                         ? "阀门全开：排气通透、低音更猛、回火更响。"
-                         : "阀门关闭：排气闷声、低调不扰民。")
-                        .font(.caption).foregroundStyle(.white.opacity(0.55))
-                }
-                Spacer()
-                Toggle("", isOn: Binding(
-                    get: { engine.exhaustValveOpen },
-                    set: { engine.setExhaustValveOpen($0) }
-                ))
-                .labelsHidden()
-                .tint(Racing.accent)
-            }
         }
         .padding()
         .racingCard()
@@ -417,6 +410,19 @@ struct ContentView: View {
 
 
     // 2.1.6：转向合成一个开关（左右声音一样），内部用 .left 表示开
+    // Claude修：倒车、响度加强用的大圆按钮
+    private func bigButton(_ title: String, icon: String, active: Bool) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: icon).font(.title2.bold())
+            Text(title).font(.caption.bold()).minimumScaleFactor(0.7).lineLimit(1)
+        }
+        .foregroundStyle(active ? .black : .white)
+        .frame(width: 92, height: 92)
+        .background(active ? Racing.accent : Color.white.opacity(0.08), in: Circle())
+        .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))
+        .contentShape(Circle())
+    }
+
     private var turnToggleButton: some View {
         let selected = engine.turnSignal != .off
         return TimelineView(.periodic(from: .now, by: 0.353)) { context in
@@ -426,15 +432,14 @@ struct ContentView: View {
             } label: {
                 VStack(spacing: 3) {
                     Image(systemName: "arrow.left.and.right")
-                        .font(.headline)
+                        .font(.title2.bold())
                         .opacity(selected && !blinkOn ? 0.25 : 1)
                     Text("转向").font(.caption.bold())
                 }
                 .foregroundStyle(selected ? .black : .white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 9)
+                .frame(width: 92, height: 92)
                 .background(selected ? Color.green : Color.white.opacity(0.08),
-                            in: RoundedRectangle(cornerRadius: 12))
+                            in: Circle())
             }
             .buttonStyle(.plain)
         }
@@ -456,75 +461,6 @@ struct ContentView: View {
         .buttonStyle(.plain)
     }
 
-    // 「模拟音频」卡片：车型胶囊（自适应网格，短名一排三个、长名一排两个）+ 手动油门
-    private var simAudioCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button {
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { simAudioExpanded.toggle() }
-            } label: {
-                HStack(spacing: 8) {
-                    Text("模拟音频").font(.title3.bold()).foregroundStyle(Racing.accent)
-                    if engine.isRunning && !engine.simMuted {
-                        Circle().fill(Color.green).frame(width: 8, height: 8)
-                        Text("播放中").font(.caption.bold()).foregroundStyle(Racing.accent)
-                    }
-                    Spacer()
-                    Image(systemName: simAudioExpanded ? "chevron.up" : "chevron.down")
-                        .foregroundStyle(.white.opacity(0.6))
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if simAudioExpanded {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 10)], spacing: 10) {
-                    ForEach(VehicleType.allCases) { v in
-                        // 2.4.4 高亮 = 当前选中：选了仿真时原车型不高亮
-                        let selected = sim.selectedId == nil && engine.vehicle == v
-                        Button {
-                            selectOriginal(v)
-                        } label: {
-                            Text(v.rawValue)
-                                .font(.caption.bold())
-                                .lineLimit(2).minimumScaleFactor(0.7)
-                                .multilineTextAlignment(.center)
-                                .foregroundStyle(selected ? .black : .white)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 48)
-                                .padding(.horizontal, 8)
-                                .background(selected ? Racing.accent : Color.white.opacity(0.09), in: Capsule())
-                                .overlay(Capsule().stroke(Racing.accent.opacity(0.45), lineWidth: 1))
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                Text(engine.vehicle.subtitle).font(.footnote).foregroundStyle(.secondary)
-                // 2.4.0：唯一的手动油门滑杆（仿真卡共用同一油门值，不重复加）。
-                // GPS/手动在车型页顶部整体选，卡片内不再有跟随开关。
-                Divider().overlay(Color.white.opacity(0.12))
-                HStack {
-                    Text("手动油门").font(.caption).foregroundStyle(.secondary)
-                    Slider(value: $engine.manualThrottle, in: 0...1)
-                        .disabled(engine.mode == .gps)
-                    Text("\(Int(engine.manualThrottle * 100))%")
-                        .font(.caption.bold().monospacedDigit()).foregroundStyle(.white)
-                    if engine.isRunning {
-                        Button("停止") { stopOriginal() }
-                            .font(.subheadline.bold())
-                            .padding(.horizontal, 14).padding(.vertical, 6)
-                            .background(Racing.accent2, in: Capsule())
-                            .foregroundStyle(.white)
-                    }
-                }
-                Text(engine.mode == .gps
-                     ? "当前跟随 GPS 车速；切到手动油门后拖滑杆定住油门，记得先点火。"
-                     : "手动油门中：拖滑杆定住油门，记得先点火。")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-        }
-        .padding()
-        .racingCard()
-    }
 
     // MARK: - GPS/手动选择 + 速度/转速自定义（含低音、响度胶囊开关）
 
@@ -575,18 +511,25 @@ struct ContentView: View {
             }
             Text(engine.mode == .gps
                  ? "跟随 GPS 真实车速，声浪随速度升降。"
-                 : "手动油门：拖模拟音频卡里的滑杆定油门（只有一个滑杆，仿真卡共用）。")
+                 : "手动油门：拖下面的滑杆定油门，记得先点火。")
                 .font(.footnote).foregroundStyle(.secondary)
+            if engine.mode == .manual {
+                HStack {
+                    Slider(value: $engine.manualThrottle, in: 0...1)
+                    Text("\(Int(engine.manualThrottle * 100))%")
+                        .font(.caption.bold().monospacedDigit()).foregroundStyle(.white)
+                }
+            }
             // Claude修：从模拟音频卡移到车速来源下面
-            // 2.4.5 轮换按钮：点开后每 5 分钟自动换一种声浪（警笛/喷气不参与），再点关
+            // 2.4.5 轮换按钮：点开后每 5 分钟自动换一种声浪（警笛不参与），再点关
             HStack(spacing: 10) {
                 rotationButton(title: "随机轮换", icon: "shuffle", mode: .random)
                 rotationButton(title: "顺序轮换", icon: "arrow.right.circle", mode: .sequential)
             }
             if rotationMode != .off {
                 Text(rotationMode == .random
-                     ? "随机轮换中：点火播放时每 5 分钟随机换一种，警笛和喷气不参与。再点一次关闭。"
-                     : "顺序轮换中：点火播放时每 5 分钟按列表换下一种，警笛和喷气不参与。再点一次关闭。")
+                     ? "随机轮换中：点火播放时每 5 分钟随机换一种，警笛不参与。再点一次关闭。"
+                     : "顺序轮换中：点火播放时每 5 分钟按列表换下一种，警笛不参与。再点一次关闭。")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
@@ -654,7 +597,7 @@ struct ContentView: View {
                 .font(.footnote).foregroundStyle(.secondary)
 
 
-            Text("低音是额外叠层，关掉回原声，不改原音源。响度最高 +30dB，带软限幅防削波，拉太高会糊会爆，先把低音和转速上限调到不破再加强。设置会记住。")
+            Text("响度最高 +30dB，带软限幅防削波，拉太高会糊。设置会记住。")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .padding()

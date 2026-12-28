@@ -107,6 +107,9 @@ final class OpenSimEngine: ObservableObject {
         } else {
             selectedId = nil
             UserDefaults.standard.removeObject(forKey: "selectedSimId")
+            // Claude修：没有存过有效的警笛选择时，默认选第一台仿真，避免一点火就是警笛
+            let siren = UserDefaults.standard.string(forKey: "vehicle").flatMap { VehicleType(rawValue: $0) }
+            if siren == nil { selectedId = OpenSimCatalog.specs(for: .engineSim).first?.id }
         }
     }
 
