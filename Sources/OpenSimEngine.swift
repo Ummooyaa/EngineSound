@@ -24,12 +24,16 @@ enum OpenSimGroup: String, CaseIterable, Identifiable {
     case engineSim = "Engine_Sim · 物理波导"
     case firingOrder = "firing-order · 气体模拟"
     case engineLab = "EngineLab · 气体动力学"
+    case strada = "STRADA"
+    case blindCrest = "Blind Crest"
     var id: String { rawValue }
     var note: String {
         switch self {
         case .engineSim: return "原代码逐行翻：点火事件+排气波导+消音器+涡轮，16台"
         case .firingOrder: return "原C++逐行翻：气缸气体模拟+管路压力波，27台"
         case .engineLab: return "原C++核心翻：0D气缸+一维有限体积排气，5台"
+        case .strada: return "原JS逐行翻：脉冲响应+点火事件+涡轮，3台"
+        case .blindCrest: return "原JS逐行翻：摩托脉冲波表+滤波链，4台"
         }
     }
 }
@@ -65,6 +69,18 @@ enum OpenSimCatalog {
                 OpenSimSpec(id: "el-\(i)", group: group, presetIndex: i, name: p.name,
                             cylinders: p.cylinderCount, idleRpm: p.idleRpm, redlineRpm: p.redlineRpm,
                             turbo: p.boostPressureRatio > 1.01)
+            }
+        case .strada:
+            return PortStradaSynth.presets.enumerated().map { i, p in
+                OpenSimSpec(id: "st-\(i)", group: group, presetIndex: i, name: p.name,
+                            cylinders: p.cylinders, idleRpm: p.idleRpm, redlineRpm: p.redlineRpm,
+                            turbo: p.turbo)
+            }
+        case .blindCrest:
+            return PortBlindCrestSynth.presets.enumerated().map { i, p in
+                OpenSimSpec(id: "bc-\(i)", group: group, presetIndex: i, name: p.name,
+                            cylinders: p.cylinders, idleRpm: p.idleRpm, redlineRpm: p.redlineRpm,
+                            turbo: p.turbo)
             }
         }
     }
@@ -115,6 +131,8 @@ final class OpenSimEngine: ObservableObject {
     private var simES: PortEngineSimSynth?
     private var simFO: PortFiringOrderSynth?
     private var simEL: PortEngineLabSynth?
+    private var simST: PortStradaSynth?
+    private var simBC: PortBlindCrestSynth?
     // 2.3.1 调音版的额外低音层状态（次谐波振荡器 + 增益平滑防咔哒）
     private var bassPhase: Double = 0
     private var bassGainSmooth: Double = 0
@@ -161,6 +179,8 @@ final class OpenSimEngine: ObservableObject {
         case .engineSim: simES = PortEngineSimSynth(presetIndex: spec.presetIndex)
         case .firingOrder: break   // 上面已异步处理
         case .engineLab: simEL = PortEngineLabSynth(presetIndex: spec.presetIndex)
+        case .strada: simST = PortStradaSynth(presetIndex: spec.presetIndex)
+        case .blindCrest: simBC = PortBlindCrestSynth(presetIndex: spec.presetIndex)
         }
         startAudio(spec)
     }
@@ -191,6 +211,8 @@ final class OpenSimEngine: ObservableObject {
                 var s: Double = 0
                 if self.simES != nil { s = self.simES!.render(rpm: self.rpmSmooth, throttle: thr, sampleRate: sr) }
                 else if self.simFO != nil { s = self.simFO!.render(rpm: self.rpmSmooth, throttle: thr, sampleRate: sr) }
+                else if self.simST != nil { s = self.simST!.render(rpm: self.rpmSmooth, throttle: thr, sampleRate: sr) }
+                else if self.simBC != nil { s = self.simBC!.render(rpm: self.rpmSmooth, throttle: thr, sampleRate: sr) }
                 else if self.simEL != nil {
                     if self.currentSpec?.presetIndex == 2 {
                         // LS3 没声音根因：58 格管路（他台 22~32 格）逐采样算
@@ -263,7 +285,7 @@ final class OpenSimEngine: ObservableObject {
         playToken += 1   // 作废未回来的异步构造
         if audioEngine.isRunning { audioEngine.stop() }
         if let node = sourceNode { audioEngine.detach(node); sourceNode = nil }
-        simES = nil; simFO = nil; simEL = nil
+        simES = nil; simFO = nil; simEL = nil; simST = nil; simBC = nil
         currentSpec = nil
         playingId = nil
     }
