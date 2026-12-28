@@ -21,8 +21,11 @@ struct SettingsView: View {
                                      always: $monitor.showsLiveActivityAlways,
                                      leftMetric: $monitor.liveActivityLeftMetric,
                                      leftAutoSwitch: $monitor.liveActivityLeftAutoSwitch,
-                                     rightMetrics: $monitor.liveActivityRotateMetrics,
-                                     keepAlive: $monitor.keepsAliveInBackground)
+                                     rightMetric: $monitor.liveActivityRightMetric,
+                                     rightRotate: $monitor.liveActivityRightRotate,
+                                     rotateMetrics: $monitor.liveActivityRotateMetrics,
+                                     keepAlive: $monitor.keepsAliveInBackground,
+                                     keepAliveMode: $monitor.keepAliveMode)
                         floatingPanel(showPower: $floatingMeter.showPower,
                                       showTemperatures: $floatingMeter.showTemperatures,
                                       layout: $floatingMeter.layout,
@@ -105,8 +108,11 @@ struct SettingsView: View {
                               always: Binding<Bool>,
                               leftMetric: Binding<LiveActivityMetric>,
                               leftAutoSwitch: Binding<Bool>,
-                              rightMetrics: Binding<[LiveActivityMetric]>,
-                              keepAlive: Binding<Bool>) -> some View {
+                              rightMetric: Binding<LiveActivityMetric>,
+                              rightRotate: Binding<Bool>,
+                              rotateMetrics: Binding<[LiveActivityMetric]>,
+                              keepAlive: Binding<Bool>,
+                              keepAliveMode: Binding<KeepAliveMode>) -> some View {
         Panel("Lock Screen and widgets", systemImage: "rectangle.on.rectangle") {
             VStack(alignment: .leading, spacing: 12) {
                 Toggle(isOn: liveActivity) {
@@ -137,31 +143,66 @@ struct SettingsView: View {
                     .foregroundStyle(Color.mwMuted)
                     .fixedSize(horizontal: false, vertical: true)
 
-                // Muse改：右侧直接打勾选读数，不再有单独的右侧选择器和
-                // 轮换开关。勾一个固定显示，勾多个每 5 秒轮换，
-                // 一个都不勾兜底显示下载速度。
-                Text(verbatim: "灵动岛右侧")
-                    .font(.subheadline)
-                ForEach(Self.rightMetricOptions, id: \.metric) { option in
-                    Toggle(isOn: rightBinding(for: option.metric, in: rightMetrics)) {
+                sideMetricPicker(title: "灵动岛右侧", selection: rightMetric)
+
+                // Muse改：右侧自动轮换，左侧固定不动。打勾决定哪些读数参与轮换。
+                Toggle(isOn: rightRotate) {
+                    Text(verbatim: "右侧自动轮换")
+                        .font(.system(size: 14, weight: .medium))
+                }
+                .tint(.mwAccent)
+                ForEach(Self.rotateMetricOptions, id: \.metric) { option in
+                    Toggle(isOn: rotateBinding(for: option.metric, in: rotateMetrics)) {
                         Text(verbatim: option.label)
                             .font(.system(size: 14))
                     }
                     .tint(.mwAccent)
                     .padding(.leading, 16)
                 }
-                Text(verbatim: "勾选的读数在右侧显示，勾多个每 5 秒轮换；一个都不勾显示下载速度。")
+                Text(verbatim: "打勾的读数每 5 秒轮换显示，左侧保持不变。至少打勾两个才轮换。")
                     .font(.caption)
                     .foregroundStyle(Color.mwMuted)
                     .fixedSize(horizontal: false, vertical: true)
 
                 // Muse改：后台保活，切后台刷抖音时灵动岛网速继续更新。
                 Toggle(isOn: keepAlive) {
-                    Text(verbatim: "后台保活更新")
+                    Text(verbatim: "后台保活更新（费一点电）")
                         .font(.system(size: 14, weight: .medium))
                 }
                 .tint(.mwAccent)
-                Text(verbatim: "切到后台刷抖音时，靠循环播放听不见的静音保活，灵动岛上的网速和温度每秒更新，不影响抖音和音乐的声音。费一点电，关掉的话切后台数字就冻住。")
+                Text(verbatim: "切到后台刷抖音时，灵动岛上的网速继续更新，靠一段听不见的静音音频保活，不影响抖音和音乐的声音。关掉的话切后台数字就冻住。")
+                    .font(.caption)
+                    .foregroundStyle(Color.mwMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                // 1.7.19：8 种保活方式单选，每个带中文描述，切换即时生效。
+                Text(verbatim: "保活方式")
+                    .font(.system(size: 14, weight: .medium))
+                ForEach(KeepAliveMode.allCases) { mode in
+                    Button {
+                        keepAliveMode.wrappedValue = mode
+                    } label: {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: keepAliveMode.wrappedValue == mode
+                                  ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(keepAliveMode.wrappedValue == mode
+                                                 ? Color.mwAccent : Color.mwMuted)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: mode.title)
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(Color.primary)
+                                Text(verbatim: mode.detail)
+                                    .font(.caption)
+                                    .foregroundStyle(Color.mwMuted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer()
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                Text(verbatim: "切换保活方式不用重装，灵动岛不会因为切换消失。哪种最稳要实测，回主页和锁屏看岛还在不在、数字刷不刷新。")
                     .font(.caption)
                     .foregroundStyle(Color.mwMuted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -218,8 +259,8 @@ struct SettingsView: View {
         }
     }
 
-    /// Muse改：右侧可打勾的读数，顺序即轮换顺序。
-    private static let rightMetricOptions: [(metric: LiveActivityMetric, label: String)] = [
+    /// Muse改：右侧轮换可打勾的读数，顺序即轮换顺序。
+    private static let rotateMetricOptions: [(metric: LiveActivityMetric, label: String)] = [
         (.chargingPower, "充电瓦数"),
         (.batteryTemperature, "电池温度"),
         (.socTemperature, "芯片温度"),
@@ -230,16 +271,16 @@ struct SettingsView: View {
         (.batteryPercent, "电量百分比"),
     ]
 
-    /// Muse改：打勾行绑定。增删后按 `rightMetricOptions` 的固定顺序排好，
+    /// Muse改：打勾行绑定。增删后按 `rotateMetricOptions` 的固定顺序排好，
     /// 轮换顺序不随打勾先后变化。
-    private func rightBinding(for metric: LiveActivityMetric,
-                              in rightMetrics: Binding<[LiveActivityMetric]>) -> Binding<Bool> {
+    private func rotateBinding(for metric: LiveActivityMetric,
+                               in rotateMetrics: Binding<[LiveActivityMetric]>) -> Binding<Bool> {
         Binding(
-            get: { rightMetrics.wrappedValue.contains(metric) },
+            get: { rotateMetrics.wrappedValue.contains(metric) },
             set: { isOn in
-                var selected = Set(rightMetrics.wrappedValue)
+                var selected = Set(rotateMetrics.wrappedValue)
                 if isOn { selected.insert(metric) } else { selected.remove(metric) }
-                rightMetrics.wrappedValue = Self.rightMetricOptions
+                rotateMetrics.wrappedValue = Self.rotateMetricOptions
                     .map(\.metric)
                     .filter { selected.contains($0) }
             }

@@ -40,7 +40,10 @@ final class ChargeActivityController {
     /// 没了——进程被挂起超过 stale 时间后活动被系统收掉，后台又
     /// 不能重开活动。拉长过期时间，短暂挂起后岛还在、数字恢复
     /// 更新；代价是真挂起时旧数字多留一会儿。
-    private static let staleAfter: TimeInterval = 600
+    // 1.7.19 岛常驻修法：过期时间拉到 2 小时。C 版实测回主页岛没了，
+    // 根因之一是挂起超过过期时间后系统收掉活动，后台又不能重开。
+    // 拉长后短暂挂起/锁屏岛还在，保活恢复更新即续命。
+    private static let staleAfter: TimeInterval = 7200
     /// Minimum spacing between updates.
     /// Muse改：5 秒降到 1 秒，跟 tick 同步，网速/温度每秒跳。
     /// 静音保活下 tick 在后台继续跑，岛刷新跟 tick 同步；
@@ -54,7 +57,7 @@ final class ChargeActivityController {
     private static let maximumInterval: TimeInterval = 20
     /// After a refused start — too many activities, the user switched them off —
     /// wait this long before trying again rather than asking every second.
-    private static let retryInterval: TimeInterval = 30
+    private static let retryInterval: TimeInterval = 5
 
     func sync(_ snapshot: PowerSnapshot,
               selectedMetric: LiveActivityMetric,
@@ -146,12 +149,24 @@ final class ChargeActivityController {
     /// An activity outlives the app being killed. The first sync after launch picks up
     /// one left behind and ends any others, rather than starting a duplicate.
     private func adoptExistingActivities() {
-        guard !adopted else { return }
-        adopted = true
+        // 1.7.19：每次同步都核对。活动被系统收掉（ended/dismissed）
+        // 就清掉引用，下个前台 tick 自动重建，不再拿着死活动不放。
+        if let activity,
+           activity.activityState == .ended || activity.activityState == .dismissed {
+            self.activity = nil
+            lastSent = nil
+            lastSentAt = .distantPast
+        }
         let existing = Activity<ChargeActivityAttributes>.activities
-        activity = existing.first
-        for id in existing.dropFirst().map(\.id) {
-            Task { await Self.end(id, nil, dismissal: .immediate) }
+            .filter { $0.activityState == .active || $0.activityState == .stale }
+        if activity == nil {
+            activity = existing.first
+        }
+        if !adopted {
+            adopted = true
+            for id in existing.dropFirst().map(\.id) {
+                Task { await Self.end(id, nil, dismissal: .immediate) }
+            }
         }
     }
 

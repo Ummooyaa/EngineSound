@@ -30,7 +30,7 @@ struct RootView: View {
         // 在屏幕上系统才开窗，不用定位。
         .background(alignment: .topLeading) {
             HiddenPiPStage(keepAlive: keepAlive)
-                .frame(width: 1, height: 1)
+                .frame(width: 0.1, height: 0.1)
                 .opacity(0.01)
                 .allowsHitTesting(false)
         }
@@ -78,17 +78,25 @@ struct RootView: View {
                    monitor.showsLiveActivityWhileCharging,
                    !floatingMeter.isRunning,
                    !keepAlive.isPlaying {
-                    keepAlive.start()
+                    keepAlive.start(mode: monitor.keepAliveMode)
                 }
             }
         }
         // Muse改：设置里关了保活就顺手把静音停掉。
+        // 1.7.19：切换保活方式即时生效，只换手段不动灵动岛。
+        .onChange(of: monitor.keepAliveMode) { _, mode in
+            if monitor.keepsAliveInBackground,
+               monitor.showsLiveActivityWhileCharging,
+               !floatingMeter.isRunning {
+                keepAlive.start(mode: mode)
+            }
+        }
         .onChange(of: monitor.keepsAliveInBackground) { _, enabled in
             if !enabled {
                 keepAlive.stop(deactivateSession: !floatingMeter.isRunning)
             } else if monitor.showsLiveActivityWhileCharging,
                       !floatingMeter.isRunning {
-                keepAlive.start()
+                keepAlive.start(mode: monitor.keepAliveMode)
             }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
@@ -101,7 +109,7 @@ struct RootView: View {
                 if monitor.keepsAliveInBackground,
                    monitor.showsLiveActivityWhileCharging,
                    !floatingMeter.isRunning {
-                    keepAlive.start()
+                    keepAlive.start(mode: monitor.keepAliveMode)
                 }
             case .inactive:
                 // Muse改：进后台前先把静音开起来。等 .background
@@ -110,7 +118,7 @@ struct RootView: View {
                 if monitor.keepsAliveInBackground,
                    monitor.showsLiveActivityWhileCharging,
                    !floatingMeter.isRunning {
-                    keepAlive.start()
+                    keepAlive.start(mode: monitor.keepAliveMode)
                 }
             case .background:
                 // Sensor reads are pointless while suspended, so the tick stops —
@@ -129,7 +137,7 @@ struct RootView: View {
                 if monitor.keepsAliveInBackground,
                    monitor.showsLiveActivityWhileCharging,
                    !floatingMeter.isRunning {
-                    keepAlive.start()
+                    keepAlive.start(mode: monitor.keepAliveMode)
                 }
                 let keepingAlive = monitor.keepsAliveInBackground
                     && monitor.showsLiveActivityWhileCharging

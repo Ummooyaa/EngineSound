@@ -2,15 +2,26 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- C版 1.7.18：1x1 近透明视频通话型 PiP 保活，不用定位。
-	     voip + audio 是视频通话型画中画的后台模式；
-	     无定位后台模式、无定位权限说明，不请求定位。 -->
+	<!-- 1.7.19：8 种保活方式。audio/voip 给画中画和音频，
+	     location 给定位类，fetch/processing 给定时唤醒和持续处理。 -->
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
 		<string>voip</string>
+		<string>location</string>
+		<string>fetch</string>
+		<string>processing</string>
 	</array>
-	<!-- 灵动岛每秒更新（网速），声明频繁更新提高系统更新预算。 -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>定位只用于后台保活，让灵动岛持续更新，不记录不上传。</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>定位只用于后台保活，让灵动岛持续更新，不记录不上传。</string>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>org.zhaohe.MiniWatts.continued</string>
+		<string>org.zhaohe.MiniWatts.refresh</string>
+		<string>org.zhaohe.MiniWatts.processing</string>
+	</array>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
 	<true/>
 </dict>
