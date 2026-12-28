@@ -1,6 +1,8 @@
 // ◆ CLAUDE-ENGINESOUND ◆ 2.4.8（基于 2.4.7）
 // 改动：删 V12/柴油机/喷气与排气阀门；新增三种警报并重做警笛；倒车提示音；首页响度加强；车型按缸数合并。
 // 接手的人或 AI：请保留此段，改过的话在下面追加记录。
+// 2.4.9 UI 改版：车型页顶部大卡片（当前声音/缸数/状态/点火）+ 筛选条两列卡片
+// （见 OpenSimView）+ 设置收进右上角齿轮（车速来源/轮换/响度/上限）。只改界面。
 
 import SwiftUI
 
@@ -28,6 +30,7 @@ struct ContentView: View {
     @StateObject private var sim = OpenSimEngine()   // 2.4.3 提升共享：原车型胶囊要能停仿真
     @ObservedObject private var settings = SoundSettings.shared   // 2.3.0 全局声音参数
     @GestureState private var hornHeld = false   // Claude修
+    @State private var showSettings = false   // 2.4.9 设置收进齿轮，弹窗打开
     @State private var selfTest: Double = 0   // Claude修：仪表自检动画
     // 2.4.5 声浪轮换：随机/顺序，每 5 分钟换一种；警笛不参与。
     @State private var rotationMode: RotationMode = .off
@@ -149,19 +152,19 @@ struct ContentView: View {
             }
             .tabItem { Label("驾驶", systemImage: "gauge.with.needle") }
 
-            // 2.4.0 车型页：GPS/手动选择 + 速度/转速自定义（低音、响度
-            // 胶囊开关同卡）+ 模拟音频 + 开源仿真。手动油门只有一个滑杆，
-            // 在模拟音频卡里，仿真卡共用同一油门值。
+            // 2.4.9 车型页只管选声音：顶部大卡片 + 筛选条 + 两列卡片；
+            // 车速来源/轮换/响度/上限收进右上角齿轮弹窗。
             page {
-                driveModeCard
-                OpenSimView(engine: engine, sim: sim, onSiren: selectOriginal)   // Claude修：按缸数合并成一页
-                dualSliderCard
+                vehicleHeader
+                topSoundCard
+                OpenSimView(engine: engine, sim: sim, onSiren: selectOriginal)
             }
             .tabItem { Label("车型", systemImage: "car.fill") }
 
         }
         .preferredColorScheme(.dark)
         .tint(Racing.accent)
+        .sheet(isPresented: $showSettings) { settingsSheet }
         .onAppear { settings.bassEnabled = false }   // Claude修：低音强度已删，固定原声
         // Claude修：原来这些同步挂在车型页，没打开过车型页时仿真收不到车速
         .onChange(of: engine.speedKmh) { _, kmh in sim.setGPSSpeed(kmh) }
@@ -199,6 +202,109 @@ struct ContentView: View {
             Text(selectedSoundName).font(.caption.bold()).foregroundStyle(Racing.accent)
                 .lineLimit(1)
         }
+    }
+
+    // MARK: - 2.4.9 车型页顶部大卡片 + 齿轮设置
+
+    /// 当前声音的缸数文案：仿真显示缸数，警笛显示「警笛」。
+    private var selectedCylinderText: String {
+        if let spec = sim.selectedSpec { return "\(spec.cylinders) 缸" }
+        return "警笛"
+    }
+
+    /// 播放状态文案。
+    private var playbackStatusText: String {
+        if engine.isStarting { return "打火中" }
+        if engine.isRunning && !engine.isStoppingNow { return "播放中" }
+        return "已熄火"
+    }
+
+    private var isPlayingNow: Bool {
+        (engine.isRunning && !engine.isStoppingNow) || sim.playingId != nil
+    }
+
+    /// 车型页标题行：右边齿轮打开设置弹窗。
+    private var vehicleHeader: some View {
+        HStack {
+            Text("车型").font(.title3.bold()).foregroundStyle(Racing.accent)
+            Spacer()
+            Button {
+                showSettings = true
+            } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.title3)
+                    .foregroundStyle(.white)
+                    .frame(width: 40, height: 40)
+                    .background(Color.white.opacity(0.09), in: Circle())
+                    .overlay(Circle().stroke(Racing.border, lineWidth: 1))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("设置")
+        }
+    }
+
+    /// 顶部大卡片：正在用的声音、缸数、播放状态 + 点火按钮。
+    private var topSoundCard: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("正在用").font(.caption).foregroundStyle(.secondary)
+                Text(selectedSoundName)
+                    .font(.title.bold()).foregroundStyle(.white)
+                    .lineLimit(2).minimumScaleFactor(0.6)
+                HStack(spacing: 8) {
+                    Text(selectedCylinderText)
+                        .font(.caption.bold()).foregroundStyle(.black)
+                        .padding(.horizontal, 10).frame(height: 24)
+                        .background(Racing.accent, in: Capsule())
+                    Circle()
+                        .fill(isPlayingNow ? Color.green : Color.gray)
+                        .frame(width: 8, height: 8)
+                    Text(playbackStatusText)
+                        .font(.caption.bold())
+                        .foregroundStyle(isPlayingNow ? .green : .secondary)
+                }
+            }
+            Spacer(minLength: 0)
+            startButton
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 20)
+                .fill(Racing.accent.opacity(0.12))
+                .shadow(color: Racing.accent.opacity(isPlayingNow ? 0.35 : 0.12),
+                        radius: 12, y: 4)
+        )
+        .overlay(RoundedRectangle(cornerRadius: 20)
+            .stroke(Racing.accent.opacity(0.5), lineWidth: 1))
+    }
+
+    /// 设置弹窗：车速来源 + 轮换 + 响度 + 速度/转速上限。
+    private var settingsSheet: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 14) {
+                    driveModeCard
+                    dualSliderCard
+                }
+                .padding()
+            }
+            .background(
+                LinearGradient(colors: [Color.black, Racing.bgBottom],
+                               startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea()
+            )
+            .navigationTitle("设置")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { showSettings = false }
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .tint(Racing.accent)
     }
 
     private var gaugeCard: some View {
