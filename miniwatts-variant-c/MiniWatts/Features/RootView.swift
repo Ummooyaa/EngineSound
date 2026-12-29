@@ -5,11 +5,6 @@ struct RootView: View {
     @Environment(PowerMonitor.self) private var monitor
     @Environment(FloatingMeterController.self) private var floatingMeter
     @Environment(\.scenePhase) private var scenePhase
-    @State private var liveActivity = ChargeActivityController()
-    @State private var widgets = WidgetPublisher()
-    // Muse改：后台静音音频保活，切后台时让 tick 和灵动岛更新继续跑。
-    // 微型画中画版实测切后台灵动岛消失，已弃用，见 BackgroundKeepAlive。
-    @State private var keepAlive = BackgroundKeepAlive()
 
     var body: some View {
         TabView {
@@ -26,14 +21,6 @@ struct RootView: View {
         }
         .tint(.mwAccent)
         .background { ScreenAwakeHolder() }
-        // C版 1.7.18：1x1 近透明视频通话型 PiP 源视图，
-        // 在屏幕上系统才开窗，不用定位。
-        .background(alignment: .topLeading) {
-            HiddenPiPStage(keepAlive: keepAlive)
-                .frame(width: 0.1, height: 0.1)
-                .opacity(0.01)
-                .allowsHitTesting(false)
-        }
         // The layer Picture in Picture draws from has to be on screen for the system
         // to open a window from it, so it sits here, a few points across, for the
         // life of the app. Nothing is ever read off it here.
@@ -43,113 +30,33 @@ struct RootView: View {
                 .opacity(0.02)
                 .allowsHitTesting(false)
         }
-        .task {
-            // Every glance is fed from the tick rather than from `onChange`: SwiftUI
-            // stops updating views once the app is off screen, and off screen is
-            // exactly where the floating meter earns its keep. Each consumer
-            // throttles itself; this only hands over the reading.
-            monitor.onTick = { [liveActivity, widgets, floatingMeter, keepAlive] snapshot in
-                let reading = ChargeReading(snapshot)
-                floatingMeter.render(snapshot: snapshot,
-                                     thermalState: monitor.thermal.state,
-                                     temperatureUnit: monitor.temperatureUnit)
-                liveActivity.sync(snapshot,
-                                  selectedMetric: monitor.liveActivityMetric,
-                                  leftMetric: monitor.liveActivityLeftMetric,
-                                  leftAutoSwitch: monitor.liveActivityLeftAutoSwitch,
-                                  rightMetrics: monitor.liveActivityRotateMetrics,
-                                  always: monitor.showsLiveActivityAlways,
-                                  temperatureUnit: monitor.temperatureUnit,
-                                  enabled: monitor.showsLiveActivityWhileCharging,
-                                  isForeground: UIApplication.shared.applicationState == .active)
-                widgets.publish(reading, lastSession: monitor.sessions.first)
-                // Muse改：保活自愈。后台 tick 里发现静音没在播就
-                // 重新拉起（重复调用安全）。悬浮表在跑时它自己就是
-                // PiP 保活，不再叠静音。
-                // A版：同一 App 只能开一个 PiP。用户开原悬浮表时
-                // 先停一条缝保活，别挡住悬浮窗；悬浮表关了下个
-                // tick 自愈会把一条缝拉回来。
-                if floatingMeter.isRunning, keepAlive.isPlaying {
-                    keepAlive.stop(deactivateSession: false)
-                }
-                // 前台后台都自愈：一条缝被系统收掉或被悬浮表挤掉后，
-                // 下个 tick 就拉回来，不等切后台。
-                if monitor.keepsAliveInBackground,
-                   monitor.showsLiveActivityWhileCharging,
-                   !floatingMeter.isRunning,
-                   !keepAlive.isPlaying {
-                    keepAlive.start(mode: monitor.keepAliveMode)
-                }
-            }
+        .onChange(of: monitor.usesLocationKeepAlive) { _, _ in
+            IslandKeeper.shared.applyKeepAlive()
         }
-        // Muse改：设置里关了保活就顺手把静音停掉。
-        // 1.7.19：切换保活方式即时生效，只换手段不动灵动岛。
-        .onChange(of: monitor.keepAliveMode) { _, mode in
-            if monitor.keepsAliveInBackground,
-               monitor.showsLiveActivityWhileCharging,
-               !floatingMeter.isRunning {
-                keepAlive.start(mode: mode)
-            }
+        .onChange(of: monitor.keepsAliveInBackground) { _, _ in
+            IslandKeeper.shared.applyKeepAlive()
         }
-        .onChange(of: monitor.keepsAliveInBackground) { _, enabled in
-            if !enabled {
-                keepAlive.stop(deactivateSession: !floatingMeter.isRunning)
-            } else if monitor.showsLiveActivityWhileCharging,
-                      !floatingMeter.isRunning {
-                keepAlive.start(mode: monitor.keepAliveMode)
-            }
+        .onChange(of: monitor.showsLiveActivityWhileCharging) { _, _ in
+            IslandKeeper.shared.applyKeepAlive()
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             case .active:
                 monitor.start()
-                // Muse改：App 一打开就预启动静音，不等 .inactive。
-                // 1.7.7 实测回主页岛消失，.inactive 才启动可能太晚，
-                // 系统已挂起进程。mixWithOthers 不抢其他声音。
-                if monitor.keepsAliveInBackground,
-                   monitor.showsLiveActivityWhileCharging,
-                   !floatingMeter.isRunning {
-                    keepAlive.start(mode: monitor.keepAliveMode)
-                }
+                IslandKeeper.shared.enterForeground()
             case .inactive:
-                // Muse改：进后台前先把静音开起来。等 .background
-                // 才开有时来不及，系统可能已经把进程挂起。
-                // 悬浮表在跑时不叠静音，它自己就是 PiP 保活。
-                if monitor.keepsAliveInBackground,
-                   monitor.showsLiveActivityWhileCharging,
-                   !floatingMeter.isRunning {
-                    keepAlive.start(mode: monitor.keepAliveMode)
-                }
+                // 进后台前确认静音已经在播。
+                IslandKeeper.shared.applyKeepAlive()
             case .background:
-                // Sensor reads are pointless while suspended, so the tick stops —
-                // but an open charge session stays open. It ends when the charger
-                // comes out, not when the app goes off screen.
-                //
-                // Unless the floating meter is up: PiP keeps the process running, so
-                // the sensors can still be read, the window keeps a live number on
-                // screen and the charge is recorded through a locked screen.
-                // Muse改：保活开着且静音真在播（或悬浮表在跑），
-                // 就不暂停 tick，灵动岛在后台每秒更新；保活失败
-                // 或没开，维持原逻辑。
-                // Muse改：保活开就不 pause，不再以 isPlaying 为门槛
-                // （判断可能误报，pause 后 tick 停了连自愈机会都没有）。
-                // 静音没起来由 tick 内自愈每秒拉起。
-                if monitor.keepsAliveInBackground,
-                   monitor.showsLiveActivityWhileCharging,
-                   !floatingMeter.isRunning {
-                    keepAlive.start(mode: monitor.keepAliveMode)
-                }
-                let keepingAlive = monitor.keepsAliveInBackground
-                    && monitor.showsLiveActivityWhileCharging
-                if !floatingMeter.isRunning && !keepingAlive {
+                // 保活开着或悬浮表在跑就继续 tick；否则暂停。
+                // 充电记录保持打开，拔掉充电器才结束。
+                IslandKeeper.shared.applyKeepAlive()
+                if !floatingMeter.isRunning && !IslandKeeper.shared.wantsKeepAlive {
                     monitor.pause()
                 }
-                // Last chance to leave the widget something fresh to fall back on.
-                widgets.flush(ChargeReading(monitor.snapshot), lastSession: monitor.sessions.first)
+                IslandKeeper.shared.widgets.flush(ChargeReading(monitor.snapshot),
+                                                  lastSession: monitor.sessions.first)
             default:
-                // `.inactive` is transient and the app is still on screen for most
-                // of it: a pulled-down Control Center, the app switcher, an
-                // incoming call. Nothing to do.
                 break
             }
         }

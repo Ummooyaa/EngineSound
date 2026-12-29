@@ -127,9 +127,9 @@ final class PowerMonitor {
         didSet { UserDefaults.standard.set(keepsAliveInBackground, forKey: Self.keepsAliveKey) }
     }
 
-    /// 1.7.19：保活方式单选，默认零点一画中画隐藏。
-    var keepAliveMode: KeepAliveMode {
-        didSet { UserDefaults.standard.set(keepAliveMode.rawValue, forKey: Self.keepAliveModeKey) }
+    /// Muse改：定位增强保活，默认关。
+    var usesLocationKeepAlive: Bool {
+        didSet { UserDefaults.standard.set(usesLocationKeepAlive, forKey: "usesLocationKeepAlive") }
     }
 
     /// Celsius, Fahrenheit, or whatever the system's region asks for (#25). Kept in
@@ -224,7 +224,6 @@ final class PowerMonitor {
     private static let liveActivityRightSecondMetricKey = "liveActivityRightSecondMetric"
     private static let liveActivityAlwaysKey = "showsLiveActivityAlways"
     private static let keepsAliveKey = "keepsAliveInBackground"
-    private static let keepAliveModeKey = "keepAliveMode"
     private static let liveWindow = 180
     private static let holdDebounceInterval: TimeInterval = 30
     private static let maximumRateObservationGap: TimeInterval = 120
@@ -303,7 +302,7 @@ final class PowerMonitor {
         }
         showsLiveActivityAlways = defaults.object(forKey: Self.liveActivityAlwaysKey) as? Bool ?? true
         keepsAliveInBackground = defaults.object(forKey: Self.keepsAliveKey) as? Bool ?? true
-        keepAliveMode = defaults.string(forKey: Self.keepAliveModeKey).flatMap(KeepAliveMode.init(rawValue:)) ?? .pipHidden
+        usesLocationKeepAlive = defaults.bool(forKey: "usesLocationKeepAlive")
         temperatureUnitSetting = defaults.string(forKey: TemperatureUnitSetting.storageKey)
             .flatMap(TemperatureUnitSetting.init(rawValue:)) ?? .automatic
         sensorServiceCount = probeService.initialServiceCount

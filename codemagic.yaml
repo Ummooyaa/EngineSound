@@ -14,13 +14,13 @@ workflows:
       - name: Fetch upstream MiniWatts
         script: |
           curl -sL https://codeload.github.com/ResistanceTo/MiniWatts/tar.gz/f39623f3bc4c7dc6ea436c2392499ee51a4d657e -o /tmp/mw.tar.gz
-      - name: Build 1.7.19 keepalive options
+      - name: Build 1.8.4
         script: |
           set -euo pipefail
           rm -rf /tmp/mw && mkdir -p /tmp/mw && tar xzf /tmp/mw.tar.gz -C /tmp/mw --strip-components=1
           cp -R miniwatts-overlay/. /tmp/mw/
           cp -R miniwatts-variant-c/. /tmp/mw/
-          cd /tmp/mw && MARKETING_VERSION=1.7.19 CURRENT_PROJECT_VERSION=217 ./scripts/build-ipa.sh
-          cp build/export/MiniWatts-unsigned.ipa $CM_BUILD_DIR/MiniWatts-1.7.19-keepalive-options.ipa
+          cd /tmp/mw && MARKETING_VERSION=1.8.4 CURRENT_PROJECT_VERSION=221 ./scripts/build-ipa.sh
+          cp build/export/MiniWatts-unsigned.ipa $CM_BUILD_DIR/MiniWatts-1.8.4.ipa
     artifacts:
-      - MiniWatts-1.7.19-keepalive-options.ipa
+      - MiniWatts-1.8.4.ipa

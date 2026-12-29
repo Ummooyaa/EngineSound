@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import WidgetKit
 
 struct SettingsView: View {
@@ -21,11 +22,8 @@ struct SettingsView: View {
                                      always: $monitor.showsLiveActivityAlways,
                                      leftMetric: $monitor.liveActivityLeftMetric,
                                      leftAutoSwitch: $monitor.liveActivityLeftAutoSwitch,
-                                     rightMetric: $monitor.liveActivityRightMetric,
-                                     rightRotate: $monitor.liveActivityRightRotate,
                                      rotateMetrics: $monitor.liveActivityRotateMetrics,
-                                     keepAlive: $monitor.keepsAliveInBackground,
-                                     keepAliveMode: $monitor.keepAliveMode)
+                                     keepAlive: $monitor.keepsAliveInBackground)
                         floatingPanel(showPower: $floatingMeter.showPower,
                                       showTemperatures: $floatingMeter.showTemperatures,
                                       layout: $floatingMeter.layout,
@@ -108,11 +106,8 @@ struct SettingsView: View {
                               always: Binding<Bool>,
                               leftMetric: Binding<LiveActivityMetric>,
                               leftAutoSwitch: Binding<Bool>,
-                              rightMetric: Binding<LiveActivityMetric>,
-                              rightRotate: Binding<Bool>,
                               rotateMetrics: Binding<[LiveActivityMetric]>,
-                              keepAlive: Binding<Bool>,
-                              keepAliveMode: Binding<KeepAliveMode>) -> some View {
+                              keepAlive: Binding<Bool>) -> some View {
         Panel("Lock Screen and widgets", systemImage: "rectangle.on.rectangle") {
             VStack(alignment: .leading, spacing: 12) {
                 Toggle(isOn: liveActivity) {
@@ -143,14 +138,8 @@ struct SettingsView: View {
                     .foregroundStyle(Color.mwMuted)
                     .fixedSize(horizontal: false, vertical: true)
 
-                sideMetricPicker(title: "灵动岛右侧", selection: rightMetric)
-
-                // Muse改：右侧自动轮换，左侧固定不动。打勾决定哪些读数参与轮换。
-                Toggle(isOn: rightRotate) {
-                    Text(verbatim: "右侧自动轮换")
-                        .font(.system(size: 14, weight: .medium))
-                }
-                .tint(.mwAccent)
+                Text(verbatim: "灵动岛右侧")
+                    .font(.subheadline)
                 ForEach(Self.rotateMetricOptions, id: \.metric) { option in
                     Toggle(isOn: rotateBinding(for: option.metric, in: rotateMetrics)) {
                         Text(verbatim: option.label)
@@ -159,7 +148,7 @@ struct SettingsView: View {
                     .tint(.mwAccent)
                     .padding(.leading, 16)
                 }
-                Text(verbatim: "打勾的读数每 5 秒轮换显示，左侧保持不变。至少打勾两个才轮换。")
+                Text(verbatim: "勾一个固定显示，勾多个每 5 秒轮换；都不勾显示下载速度。")
                     .font(.caption)
                     .foregroundStyle(Color.mwMuted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -170,42 +159,14 @@ struct SettingsView: View {
                         .font(.system(size: 14, weight: .medium))
                 }
                 .tint(.mwAccent)
-                Text(verbatim: "切到后台刷抖音时，灵动岛上的网速继续更新，靠一段听不见的静音音频保活，不影响抖音和音乐的声音。关掉的话切后台数字就冻住。")
+                Text(verbatim: "靠循环播放全零静音保活，没有窗口，不影响其他 App 声音。进程被系统结束后，可用快捷指令「启动灵动岛」恢复。费一点电。")
                     .font(.caption)
                     .foregroundStyle(Color.mwMuted)
                     .fixedSize(horizontal: false, vertical: true)
 
-                // 1.7.19：8 种保活方式单选，每个带中文描述，切换即时生效。
-                Text(verbatim: "保活方式")
-                    .font(.system(size: 14, weight: .medium))
-                ForEach(KeepAliveMode.allCases) { mode in
-                    Button {
-                        keepAliveMode.wrappedValue = mode
-                    } label: {
-                        HStack(alignment: .top, spacing: 8) {
-                            Image(systemName: keepAliveMode.wrappedValue == mode
-                                  ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(keepAliveMode.wrappedValue == mode
-                                                 ? Color.mwAccent : Color.mwMuted)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(verbatim: mode.title)
-                                    .font(.system(size: 14, weight: .medium))
-                                    .foregroundStyle(Color.primary)
-                                Text(verbatim: mode.detail)
-                                    .font(.caption)
-                                    .foregroundStyle(Color.mwMuted)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer()
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                Text(verbatim: "切换保活方式不用重装，灵动岛不会因为切换消失。哪种最稳要实测，回主页和锁屏看岛还在不在、数字刷不刷新。")
-                    .font(.caption)
-                    .foregroundStyle(Color.mwMuted)
-                    .fixedSize(horizontal: false, vertical: true)
+                LocationKeepAliveToggle()
+
+                KeepAliveLogView()
 
                 HStack {
                     Text("Primary readout")
@@ -625,5 +586,56 @@ private struct BatteryEnergyField: View {
         if let value = try? Double(trimmed, format: .number), value.isFinite, value > 0 { return value }
         if let value = Double(trimmed), value.isFinite, value > 0 { return value }
         return nil
+    }
+}
+
+/// Muse改：保活日志，点开时读一次。
+private struct KeepAliveLogView: View {
+    @State private var entries: [String] = []
+    @State private var expanded = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Button { UIPasteboard.general.string = entries.joined(separator: "\n") }
+                        label: { Text(verbatim: "复制") }
+                    Spacer()
+                    Button { KeepAliveLog.clear(); entries = [] }
+                        label: { Text(verbatim: "清空") }
+                }
+                .buttonStyle(.borderless)
+                ForEach(Array(entries.reversed().enumerated()), id: \.offset) { item in
+                    Text(verbatim: item.element)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(Color.mwMuted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        } label: {
+            Text(verbatim: "保活日志")
+                .font(.system(size: 14, weight: .medium))
+        }
+        .onChange(of: expanded) { _, open in
+            if open { entries = KeepAliveLog.entries }
+        }
+    }
+}
+
+/// Muse改：定位增强保活开关。
+private struct LocationKeepAliveToggle: View {
+    @Environment(PowerMonitor.self) private var monitor
+
+    var body: some View {
+        @Bindable var monitor = monitor
+        Toggle(isOn: $monitor.usesLocationKeepAlive) {
+            Text(verbatim: "定位增强保活")
+                .font(.system(size: 14, weight: .medium))
+        }
+        .tint(.mwAccent)
+        Text(verbatim: "和静音一起用，需在系统设置里把定位改为「始终」。位置不保存不上传，会更费电。")
+            .font(.caption)
+            .foregroundStyle(Color.mwMuted)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

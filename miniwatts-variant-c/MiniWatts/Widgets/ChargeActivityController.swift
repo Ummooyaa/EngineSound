@@ -16,6 +16,9 @@ import Foundation
 final class ChargeActivityController {
     private var activity: Activity<ChargeActivityAttributes>?
     private var adopted = false
+    private var carriedAttributes: ChargeActivityAttributes?
+    private static let bornKey = "liveActivityBorn"
+    private static let renewAfter: TimeInterval = 4 * 3600
     private var lastSent: ChargeActivityContentState?
     private var lastSentAt: Date = .distantPast
     private var lastStartAttempt: Date = .distantPast
@@ -49,7 +52,7 @@ final class ChargeActivityController {
     /// 静音保活下 tick 在后台继续跑，岛刷新跟 tick 同步；
     /// 系统对实时活动更新有自己的预算，太频时会被系统合并，
     /// 那是上限，不是这里再加节流的理由。
-    private static let minimumInterval: TimeInterval = 1
+    private static let minimumInterval: TimeInterval = 1.5
     /// Muse改：右侧轮换间隔，单独常量保持 5 秒，不跟更新节流一起变快，
     /// 免得读数闪得看不清。
     private static let rotateInterval: TimeInterval = 5
@@ -67,7 +70,8 @@ final class ChargeActivityController {
               always: Bool,
               temperatureUnit: TemperatureDisplayUnit,
               enabled: Bool,
-              isForeground: Bool) {
+              canStart: Bool,
+              force: Bool) {
         adoptExistingActivities()
         if let speed = networkSpeed.sample(now: snapshot.date) {
             lastDownloadSpeed = speed
@@ -130,19 +134,24 @@ final class ChargeActivityController {
             state.rightMetric = rightMetrics.first ?? .downloadSpeed
         }
         guard enabled else {
+            if activity != nil { KeepAliveLog.add("结束灵动岛：设置里关闭了实时活动") }
             end(with: state, dismissal: .immediate)
             return
         }
         // Muse改：always 开时不充电也保持活动；关时维持原规矩，
         // 拔电后留最终状态两分钟再结束。
         guard state.reading.externalConnected || always else {
+            if activity != nil { KeepAliveLog.add("结束灵动岛：未插电且没开「不充电也显示」") }
             end(with: state, dismissal: .after(state.date.addingTimeInterval(120)))
             return
         }
         if let activity, activity.activityState == .active || activity.activityState == .stale {
             update(activity, with: state)
-        } else if isForeground {
+        } else if canStart {
+            if force { lastStartAttempt = .distantPast }
             start(with: state)
+        } else {
+            KeepAliveLog.add("灵动岛不存在，后台不能新建（打开 App 或运行快捷指令）")
         }
     }
 
@@ -153,6 +162,8 @@ final class ChargeActivityController {
         // 就清掉引用，下个前台 tick 自动重建，不再拿着死活动不放。
         if let activity,
            activity.activityState == .ended || activity.activityState == .dismissed {
+            KeepAliveLog.add(activity.activityState == .dismissed
+                ? "灵动岛被移除（手动划掉或系统移除）" : "灵动岛已结束")
             self.activity = nil
             lastSent = nil
             lastSentAt = .distantPast
@@ -171,21 +182,40 @@ final class ChargeActivityController {
     }
 
     private func start(with state: ChargeActivityContentState) {
-        guard state.date.timeIntervalSince(lastStartAttempt) >= Self.retryInterval,
-              ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        guard state.date.timeIntervalSince(lastStartAttempt) >= Self.retryInterval else { return }
         lastStartAttempt = state.date
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+            KeepAliveLog.add("新建失败：系统设置里关闭了实时活动")
+            return
+        }
         do {
             activity = try Activity.request(
-                attributes: ChargeActivityAttributes(startedAt: state.date,
-                                                     startPercent: state.reading.percent),
+                attributes: carriedAttributes
+                    ?? ChargeActivityAttributes(startedAt: state.date,
+                                                startPercent: state.reading.percent),
                 content: content(for: state),
                 pushType: nil)
+            carriedAttributes = nil
+            UserDefaults.standard.set(state.date.timeIntervalSince1970, forKey: Self.bornKey)
+            KeepAliveLog.add("灵动岛已创建")
             lastSent = state
             lastSentAt = state.date
         } catch {
-            // Refused: not frontmost after all, activities disabled, or the system
-            // limit reached. Tried again after `retryInterval`.
+            KeepAliveLog.add("新建灵动岛失败：\(error.localizedDescription)")
         }
+    }
+
+    /// 超过 4 小时的活动在前台换新，重新计系统时限。
+    func renewIfOld() {
+        guard let activity else { return }
+        let born = UserDefaults.standard.double(forKey: Self.bornKey)
+        guard born > 0, Date.now.timeIntervalSince1970 - born > Self.renewAfter else { return }
+        carriedAttributes = activity.attributes
+        lastStartAttempt = .distantPast
+        KeepAliveLog.add("灵动岛超过 4 小时，前台续期")
+        let id = activity.id
+        self.activity = nil
+        Task { await Self.end(id, nil, dismissal: .immediate) }
     }
 
     private func update(_ activity: Activity<ChargeActivityAttributes>,
